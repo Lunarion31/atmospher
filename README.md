@@ -1,91 +1,87 @@
 # Vitrum
 
-A dependency-free WebGL 2 renderer for up to eight glass shapes on a dedicated canvas.
-Open [example.html](example.html) to try the materials or [index.html](index.html) for the optical controls.
-Both work directly from disk. The core requires only **liquid-glass.js**. Add **liquid-glass-dom.js** for HTML backdrops.
+Glass components for HTML and React. Vitrum bends the backdrop around curved edges in WebGL 2 while text and controls stay sharp in the DOM. One canvas supports up to eight visible glass surfaces.
 
-Browser scripts expose `Vitrum`, `VitrumDOM` and `VitrumUI`. The existing LiquidGlass globals and filenames remain compatible.
+[Browser starter](dist/vitrum-0.4.0-browser.zip) · [npm package](dist/vitrum-0.4.0.tgz) · [Components](#components) · [Rendering](#rendering) · [Development](#development)
 
-## Library 0.4.0
+![Smoke glass buttons over the Daylight backdrop](design/smoke.png)
 
-Open [the gallery](library.html) locally for working controls, material choices, the [optics comparison](library.html#optics) and copyable HTML and React examples. The gallery and tests live in the source workspace. The installable archive contains the runtime, styles, type declarations and this guide.
+## Quick start
 
-Install the local archive from the project that will use the library.
+### Plain HTML
+
+Unzip the [browser starter](dist/vitrum-0.4.0-browser.zip) and open `starter.html` to try the frost switch. To use Vitrum on another page, copy the stylesheet and three scripts alongside your HTML.
+
+```html
+<link rel="stylesheet" href="liquid-glass-ui.css">
+
+<section class="lg-scene" style="padding:40px">
+  <div data-backdrop style="background:linear-gradient(120deg,#13437a,#e6ad83)"></div>
+  <div class="lg-card">Hello, glass.</div>
+</section>
+
+<script src="liquid-glass.js"></script>
+<script src="liquid-glass-dom.js"></script>
+<script src="liquid-glass-ui.js"></script>
+<script>
+  const ui = VitrumUI.mount(document.querySelector('.lg-scene'));
+</script>
+```
+
+Mount once after the controls exist. Call `ui.destroy()` before removing the scene or replacing its controls.
+
+### React
+
+Download [vitrum-0.4.0.tgz](dist/vitrum-0.4.0.tgz) into your project root. The React adapter requires React 18 or later. TypeScript declarations are included.
 
 ```sh
 npm install ./vitrum-0.4.0.tgz
 ```
 
-Use `vitrum` for the renderer, `vitrum/dom` for the backdrop adapter, `vitrum/ui` for native controls, and `vitrum/styles.css` for their styles. Each entry supports ES modules and CommonJS. The optional `vitrum/react` entry requires React 18 or later. TypeScript declarations ship with the package.
-
 ```tsx
-import { GlassScene, GlassButton, GlassSwitch } from 'vitrum/react';
+import { GlassCard, GlassScene } from 'vitrum/react';
 import 'vitrum/styles.css';
 
-export default function Toolbar() {
+export default function Greeting() {
   return (
-    <GlassScene style={{ padding: 60, display: 'flex', gap: 12, alignItems: 'center' }}
-      backdrop={<div style={{ height: '100%', background: 'linear-gradient(140deg,#13437a,#e6ad83)' }} />}>
-      <GlassButton onClick={() => console.log('Saved')}>Save</GlassButton>
-      <GlassSwitch aria-label="Notifications" defaultChecked />
+    <GlassScene
+      style={{ padding: 40 }}
+      backdrop={<div style={{ height: '100%', background: 'linear-gradient(120deg,#13437a,#e6ad83)' }} />}
+    >
+      <GlassCard>Hello, glass.</GlassCard>
     </GlassScene>
   );
 }
 ```
 
-GlassScene owns the canvas and cleanup. Give it decorative backdrop content. GlassButton, GlassIconButton, GlassSwitch and GlassSlider accept native button or input props. GlassSlider also supports showValue and suffix. GlassTabs uses an array of items with value, label, optional panel and optional disabled. Set defaultValue for the initial selection and listen with onValueChange. The tab list manages its own selection.
-
-## Additional controls
-
-All five use Smoke by default and accept the other material presets. Mount inside a scene. See the gallery for a runnable HTML and React example of each control.
-
-| HTML class | React component | Behavior |
-| --- | --- | --- |
-| lg-checkbox | GlassCheckbox | Native checkbox with checked, disabled and form support. Set indeterminate on the input ref for a mixed selection. |
-| lg-badge | GlassBadge | Inline status label. Supply the content as children. |
-| lg-dropdown | GlassDropdown | Single selection. Supply label, items, optional defaultValue, optional form field name and onValueChange. |
-| lg-menu | GlassMenu | Actions. Supply label, items and onAction. |
-| lg-toast | GlassToast | Status message with a dismiss button. The default duration is 4000 ms. Use duration={0} for manual dismissal. |
-
-Dropdown and menu items have a string label, unique string value and optional disabled flag. The HTML group emits a bubbling lg-select event with detail.value and detail.item. Include a hidden input with a name in an HTML dropdown to submit the selection. Arrow keys, Home, End and letter keys move focus. Escape closes the popup. Menus and dropdowns expand the trigger itself into a single glass surface, opening upward when space below is limited. A visible toast uses one additional glass surface.
-
-Wrap a toast and its trigger in an lg-notice container. Give the trigger a data-toast attribute matching the toast id. HTML callers can also call ui.showToast(id). Set data-duration on the HTML toast in milliseconds. Hovering or focusing pauses dismissal and leaving restarts the timer.
-
-```tsx
-import { GlassButton, GlassToast } from 'vitrum/react';
-
-export function Confirmation() {
-  return (
-    <div className="lg-notice">
-      <GlassButton data-toast="saved">Show confirmation</GlassButton>
-      <GlassToast id="saved">Settings saved</GlassToast>
-    </div>
-  );
-}
-```
-
-Run `npm run test:controls` to check these controls in the gallery.
-
-## Optics
-
-The default Signature mode preserves the approved appearance. To enable Physical mode, pass `settings: { ior: 1.5, abbe: 60, absorb: 0.002 }` to render or mount, or use the same object as the React scene's settings prop. Remove abbe to return to Signature. The gallery and the lab also offer a model selector.
-
-- Both modes use Snell refraction and handle total internal reflection. Physical uses unpolarized dielectric Fresnel at entry and exit. It replaces the artistic reflection gain, manual dispersion and material glow.
-- `dispersionIndices(nd, Vd)` fits a two-term Cauchy curve through the d-line index with the C–F difference constrained to (nd − 1) / Vd. The view traces C, d and F as proxies for RGB. A lower Vd increases color separation.
-- Physical interprets the mixed tint as sRGB transmittance through a 34 CSS pixel reference slab. It converts to linear light, derives per-channel extinction and applies Beer–Lambert attenuation along the ray. The absorb parameter adds uniform extinction per CSS pixel.
-- This is an approximation for interfaces. It uses screen-space reflections, a five-bounce limit, direct transmission at partial exits and a single reference index for the sunlight grid. Three wavelengths cannot reproduce a measured spectrum. The model does not calibrate CSS pixels to real thickness.
-
-The equations follow [PBRT on refraction and Fresnel](https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission), [PBRT on transmittance](https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance) and [SCHOTT on refractive index and dispersion](https://media.schott.com/api/public/content/aaa572afd854434fb7b3faa4bc46103f?v=c0f4fa52#page=2).
-
-## Material reference
-
-See the [approved design reference](design/README.md) for the locked appearance and visual regression checks.
-
-[Atmosphere](dom.html) is the visual reference for Smoke. Switch materials over the same lettering to compare their refraction. The heart keeps the approved Red preset. Smoke is the component default. Ice and Amber change only Smoke’s tint. Clear keeps the original thinner, untinted profile for compatibility with existing scenes.
+`GlassScene` manages the canvas and cleanup. In either example, put decorative content in the backdrop and interactive content above it.
 
 ## Components
 
-Open [Skyroom](components.html) for an interactive example. Use these four files in order. No build step is needed.
+Components default to **Smoke**. Set `data-glass="ice"` in HTML or `material="ice"` in React to change the finish. Ice and Amber tint the Smoke profile. Clear uses a thinner, untinted lens. Red adds a saturated glow.
+
+| React | HTML class | Usage |
+| --- | --- | --- |
+| `GlassCard` | `lg-card` | Disable frost with `frost={false}` or `data-frost="false"`. |
+| `GlassButton` | `lg-button` | Accepts native button props and form events. |
+| `GlassIconButton` | `lg-button lg-icon` | Give the icon an accessible name with `aria-label`. |
+| `GlassBadge` | `lg-badge` | Wrap a short status label. |
+| `GlassCheckbox` | `lg-checkbox` | Set `indeterminate` on the input for mixed selections. |
+| `GlassSwitch` | `lg-switch` | Toggle a checkbox by clicking, dragging, or flicking. |
+| `GlassSlider` | `lg-slider` | Use a range input. React supports `showValue` and `suffix`. |
+| `GlassTabs` | `lg-tabs` | Select a panel by dragging, clicking, or using arrow keys. |
+| `GlassDropdown` | `lg-dropdown` | Choose one item and read it with `onValueChange`. |
+| `GlassMenu` | `lg-menu` | Run an action with `onAction`. |
+| `GlassToast` | `lg-toast` | Dismisses after 4 seconds. Set `duration={0}` or `data-duration="0"` for manual dismissal. |
+
+<details>
+<summary>Tabs, menus, and form controls</summary>
+
+In React, pass `items` with unique string values, labels, and optional `disabled` flags. Tabs also accept a `panel` per item. Tabs and dropdowns support `defaultValue` and `onValueChange`. Set a dropdown's `name` to include it in form submissions.
+
+In HTML, connect tab buttons to panels with `aria-controls`. Listen for `lg-change` on the tab list to read `detail.tab` and `detail.panel`. Menus and dropdowns emit `lg-select` with `detail.value` and `detail.item`. Use a named hidden input to submit a dropdown selection.
+
+After setting a range value in JavaScript, dispatch an `input` event or call `ui.refresh()`. Customize switch tint with `--lg-accent`.
 
 ```html
 <link rel="stylesheet" href="liquid-glass-ui.css">
@@ -113,18 +109,32 @@ Open [Skyroom](components.html) for an interactive example. Use these four files
 </script>
 ```
 
-Mount once after the controls exist. This includes the DOM adapter. Buttons, switches and whole tab lists use one glass shape each. Sliders use a separate thumb lens and consume no WebGL shape slots by default. The scene supports eight visible shapes. The default material is smoke. Set data-glass to smoke, clear, ice, amber or red to override it.
+</details>
 
-| Component | Behavior |
-| --- | --- |
-| .lg-button | Native click, disabled and form semantics. Add .lg-icon for a round icon button and give it an accessible label. |
-| .lg-switch | Native checkbox with switch semantics. Read checked on change. Customize the checked tint with --lg-accent. |
-| .lg-slider | Native range with min, max and step. Read valueAsNumber on input. After assigning value in JS, dispatch input or call ui.refresh(). |
-| .lg-tabs | Give each direct button a unique panel target via aria-controls. Mark the initial selection with aria-selected="true". Arrow keys wrap and skip disabled buttons. Home and End jump to the first and last available tabs. |
+<details>
+<summary>Toasts and notifications</summary>
 
-Listen for the bubbling lg-change event on the tab list. Its detail contains tab and panel elements. Put labels and panels outside the backdrop. Call ui.destroy() when removing a scene. To replace the control set, destroy and remount. Run npm run test:ui with Chrome and playwright-core available for the interaction tests.
+Wrap the trigger and toast in `lg-notice`. Match the trigger's `data-toast` to the toast ID. You can also call `ui.showToast(id)`. Hover or focus pauses dismissal. Leaving restarts the timer.
 
-### Motion
+```tsx
+import { GlassButton, GlassToast } from 'vitrum/react';
+
+export function Confirmation() {
+  return (
+    <div className="lg-notice">
+      <GlassButton data-toast="saved">Show confirmation</GlassButton>
+      <GlassToast id="saved">Settings saved</GlassToast>
+    </div>
+  );
+}
+```
+
+Add `lg-notification` to a toast (React `className="lg-notification"`) for the wider, two-line layout. Place an optional `lg-avatar` span with a thumbnail and badge image before an `lg-message` span containing a strong title and message span. Include `<time data-toast-time></time>` to show the local time whenever the toast appears. The gallery uses clouds.jpg and vitrum.svg as example images. Supply your own image paths when copying it.
+
+</details>
+
+<details>
+<summary>Motion and gestures</summary>
 
 A shared spring loop preserves velocity when a gesture interrupts a return. It stops at rest. System reduced motion keeps the native controls and gestures available without the spring effects.
 
@@ -137,7 +147,24 @@ The moving tab uses the same WebGL smoke material as the Next sky button in [Atm
 
 For custom position or scale animations on a raw DOM adapter, pass the Web Animation to `scene.track(animation)` on the instance returned by `VitrumDOM.mount`. Use finite animations and check the system reduced-motion preference before starting them. Call `scene.redraw()` for a single geometry update without recapturing the backdrop.
 
-## First render
+</details>
+
+## Rendering
+
+| Entry point | Browser global | Purpose |
+| --- | --- | --- |
+| `vitrum` | `Vitrum` | Draw shapes directly on a WebGL 2 canvas. |
+| `vitrum/dom` | `VitrumDOM` | Capture a backdrop for custom HTML elements. |
+| `vitrum/ui` | `VitrumUI` | Mount native controls and their interactions. |
+| `vitrum/react` | — | Compose components inside `GlassScene`. |
+| `vitrum/styles.css` | — | Load component styles. |
+
+The JavaScript entry points support CommonJS and ES module bundlers. The core has no runtime dependencies. The browser scripts also expose the legacy `LiquidGlass`, `LiquidGlassDOM`, and `LiquidGlassUI` names.
+
+**Browser support.** Tested in Chrome. The DOM adapter uses CSS fallbacks when reduced motion is enabled or rendering fails. HTML capture works best with mostly static content and same-origin images.
+
+<details>
+<summary>Canvas API and render options</summary>
 
 Serve this snippet alongside the script and an image named clouds.jpg.
 
@@ -160,10 +187,6 @@ Serve this snippet alongside the script and an image named clouds.jpg.
 </script>
 ```
 
-CommonJS bundlers can also use `const Vitrum = require('liquid-glass')` after installing this folder locally.
-
-## Rendering
-
 Give the canvas explicit CSS dimensions. Call `render(options)` after resize or changes. The renderer sizes its drawing buffer automatically and draws once. For animation, call it from your own requestAnimationFrame loop. Call `destroy()` to release GPU resources when unmounting.
 
 - `background` accepts a loaded image, canvas or ready video frame. It fills the canvas by stretching to fit. For cover cropping, draw into a matching 2D canvas first. Supply the source on first draw and whenever its pixels change. Omit it to reuse the previous upload. Use same-origin or CORS-enabled sources. For HTML, use the adapter below.
@@ -175,7 +198,10 @@ Give the canvas explicit CSS dimensions. Call `render(options)` after resize or 
 
 The host owns interaction and accessible controls. The example overlays native buttons. The lab adds dragging, collision handling and scrolling.
 
-## HTML backdrops
+</details>
+
+<details>
+<summary>Custom HTML backdrops and animation</summary>
 
 Open [dom.html](dom.html) for a working scene with native buttons, an image and changing text and gradients. The optional adapter takes a snapshot of the styled backdrop using SVG foreignObject. A single transparent canvas renders all the glass between that backdrop and your controls.
 
@@ -210,20 +236,33 @@ Open [dom.html](dom.html) for a working scene with native buttons, an image and 
 - Use bounded scenes and mostly static content. Each backdrop update serializes the subtree and decodes an image asynchronously, so rapid scrolling can lag. Use the core API for continuous video or canvas frames.
 - Images need data URLs or fetchable same-origin/CORS URLs. The page must allow data images. Use system fonts. Pseudo-elements, shadow DOM, fixed/sticky positioning, transforms on the scene, live form state and custom web fonts may differ or be missing. Tested in Chrome.
 
-## Verification
+For a moving backdrop, use a full-size `<canvas data-backdrop>` as the direct child and call `scene.redraw()` after painting each frame. The adapter uploads the canvas pixels directly.
 
-Run `npm test` to check the locked Smoke and End materials and optical defaults. Open the lab in a WebGL 2 browser to check rendering and toggle sunlight.
+</details>
 
-From the source checkout, use Node 20+, npm, Chrome and zip. Run `npm ci` then `npm run release` to verify and package the npm archive and browser ZIP in dist. Open starter.html from the extracted ZIP for a minimal browser example.
+<details>
+<summary>Signature and Physical optics</summary>
 
-Run `npm run test:library` for the gallery, model switch and normal-incidence optical checks. Use `npm pack --pack-destination dist` to rebuild the archive.
+The default Signature mode preserves the approved appearance. To enable Physical mode, pass `settings: { ior: 1.5, abbe: 60, absorb: 0.002 }` to render or mount, or use the same object as the React scene's settings prop. Remove abbe to return to Signature. The gallery and the lab also offer a model selector.
 
-### Glass notifications
+- Both modes use Snell refraction and handle total internal reflection. Physical uses unpolarized dielectric Fresnel at entry and exit. It replaces the artistic reflection gain, manual dispersion and material glow.
+- `dispersionIndices(nd, Vd)` fits a two-term Cauchy curve through the d-line index with the C–F difference constrained to (nd − 1) / Vd. The view traces C, d and F as proxies for RGB. A lower Vd increases color separation.
+- Physical interprets the mixed tint as sRGB transmittance through a 34 CSS pixel reference slab. It converts to linear light, derives per-channel extinction and applies Beer–Lambert attenuation along the ray. The absorb parameter adds uniform extinction per CSS pixel.
+- This is an approximation for interfaces. It uses screen-space reflections, a five-bounce limit, direct transmission at partial exits and a single reference index for the sunlight grid. Three wavelengths cannot reproduce a measured spectrum. The model does not calibrate CSS pixels to real thickness.
 
-Add `lg-notification` to a toast (React `className="lg-notification"`) for the wider, two-line layout. Place an optional `lg-avatar` span with a thumbnail and badge image before an `lg-message` span containing a strong title and message span. Include `<time data-toast-time></time>` to show the local time whenever the toast appears. The gallery uses clouds.jpg and vitrum.svg as example images. Supply your own image paths when copying it.
+The equations follow [PBRT on refraction and Fresnel](https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission), [PBRT on transmittance](https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance) and [SCHOTT on refractive index and dispersion](https://media.schott.com/api/public/content/aaa572afd854434fb7b3faa4bc46103f?v=c0f4fa52#page=2).
 
-### Cards
+</details>
 
-Inside a mounted scene, wrap content in `<div class="lg-card">…</div>` or use `<GlassCard material="smoke">…</GlassCard>` from `vitrum/react`. The card sizes to its content. Set padding and border radius with CSS. The gallery's weather and agenda examples use static sample data.
+## Development
 
-Card frost is on by default. Use `data-frost="false"` in HTML or `frost={false}` on GlassCard to remove the card blur while preserving material tint and edge refraction.
+Open [library.html](library.html) locally from the source checkout for interactive demos and copyable examples. Use [Atmosphere](dom.html) to compare materials, [Skyroom](components.html) to try the controls together, and the [optics lab](index.html) to adjust the renderer. The [design reference](design/README.md) documents the visual baselines.
+
+Use Node.js 20 or later, npm, Chrome, and `zip`.
+
+```sh
+npm ci
+npm run verify
+```
+
+`npm run verify` runs the unit, visual, interaction, DOM, and gallery checks. `npm run release` repeats those checks and writes the npm archive, browser ZIP, and SHA-256 checksums to `dist/`. It does not publish to a registry.
