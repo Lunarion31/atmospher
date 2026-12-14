@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atmosphere · Vitrum</title>
+<link rel="icon" href="vitrum.svg" type="image/svg+xml">
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#142531;color:white;font:500 16px system-ui}
+main {position:relative;isolation:isolate;height:100dvh;min-height:470px;overflow:hidden}
+article {position:absolute;inset:0;background:#49627b}
+img {width:100%;height:100%;object-fit:cover}
+img {position:absolute;inset:0;object-position:center 38%}
+.shade {position:absolute;inset:0;background:linear-gradient(170deg,#142d4b66,transparent 58%,#32211444)}
+header,footer {position:absolute;left:6%;right:6%;display:flex;justify-content:space-between;align-items:center;letter-spacing:.16em;font-size:12px;text-transform:uppercase}
+header {top:7%} footer {bottom:7%}
+h1 {position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);margin:0;font:italic 20vw/.95 Georgia,serif;letter-spacing:-.07em}
+nav {position:absolute;top:calc(47% + 5vw);left:50%;transform:translate(-50%,-50%);z-index:2;display:flex;gap:12px}
+button {cursor:pointer;color:white;border:0;border-radius:100px;background:#213449bb;height:56px;min-width:56px;font:600 16px system-ui;display:grid;place-items:center;text-shadow:0 1px 4px #0006}
+button:nth-child(2){padding:0 28px}
+button:last-child {background:#de2231}
+[data-glass-ready] button {background:transparent}
+button:focus-visible {outline:3px solid white;outline-offset:4px}
+svg {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2}
+[aria-pressed=true] svg {fill:white}
+[data-sky="1"] {background:radial-gradient(ellipse at 30% 80%,#ffce80,transparent 60%),linear-gradient(140deg,#893954,#e57651)}
+[data-sky="2"] {background:radial-gradient(circle at 70% 25%,#8fa2eb,transparent 40%),linear-gradient(#273c77,#161529)}
+article:not([data-sky="0"]) img {display:none}
+fieldset {position:absolute;z-index:2;left:50%;bottom:14%;transform:translateX(-50%);display:flex;
+  margin:0;padding:4px;border:1px solid #fff4;border-radius:99px;background:#122036a6}
+label {position:relative;cursor:pointer}
+input {position:absolute;inset:0;margin:0;opacity:0;cursor:pointer;width:100%;height:100%}
+label span {display:block;padding:10px clamp(10px,2vw,20px);font:600 14px system-ui;border-radius:99px}
+input:checked + span {background:#fff;color:#223043}
+input:focus-visible + span {outline:2px solid white;outline-offset:2px}
+</style>
+<main>
+  <article data-backdrop data-sky="0">
+    <img alt=""><div class="shade"></div>
+    <header><b>Atmosphere</b><span>Sky studies</span></header>
+    <h1>Daylight</h1>
+    <footer><span>01 / 03</span><span>Clouds</span></footer>
+  </article>
+  <nav aria-label="Sky controls">
+    <button data-glass="smoke" aria-label="Previous sky"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button data-glass="smoke">Next sky</button>
+    <button data-glass="red" aria-label="Favorite" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 5 7 0 12 7 17 0 27 5 21 12Z"/></svg></button>
+  </nav>
+  <fieldset aria-label="Navigation glass">
+    <label><input type="radio" name="glass" value="smoke" checked><span>Smoke</span></label>
+    <label><input type="radio" name="glass" value="clear"><span>Clear</span></label>
+    <label><input type="radio" name="glass" value="ice"><span>Ice</span></label>
+    <label><input type="radio" name="glass" value="amber"><span>Amber</span></label>
+  </fieldset>
+</main>
+<script src="photo.js"></script>
+<script src="liquid-glass.js"></script>
+<script src="liquid-glass-dom.js"></script>
+<script>
+document.querySelector('img').src = window.PHOTO;
+const article = document.querySelector('article');
+const [prev,next,heart] = document.querySelectorAll('button');
+document.querySelector('fieldset').onchange = event => {
+  prev.dataset.glass = next.dataset.glass = event.target.value;
+};
+const favorites = new Set();
+function show(i) {
+  article.dataset.sky = i;
+  document.querySelector('h1').textContent = ['Daylight','Sunset','Twilight'][i];
+  document.querySelector('footer').innerHTML = '<span>0' + (i+1) + ' / 03</span><span>' + ['Clouds','Amber','Indigo'][i] + '</span>';
+  heart.setAttribute('aria-pressed', favorites.has(i));
+}
+prev.onclick = () => show((+article.dataset.sky + 2) % 3);
+next.onclick = () => show((+article.dataset.sky + 1) % 3);
+heart.onclick = () => {
+  const i = +article.dataset.sky;
+  if (favorites.has(i)) favorites.delete(i); else favorites.add(i);
+  heart.setAttribute('aria-pressed', favorites.has(i));
+};
+const scene = VitrumDOM.mount(document.querySelector('main'));
+</script>
+</html>

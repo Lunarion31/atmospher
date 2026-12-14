@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skyroom · Vitrum components</title>
+<link rel="icon" href="vitrum.svg" type="image/svg+xml">
+<link rel="stylesheet" href="liquid-glass-ui.css">
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#324962;color:white;font:500 16px system-ui}
+main {min-height:100svh;display:flex;flex-direction:column;justify-content:space-between;gap:40px;padding:clamp(24px,5vw,76px) 7vw}
+[data-backdrop] {background:linear-gradient(#4576a8,#efd1ab)}
+[data-backdrop] img,.wash,.shade {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 31%}
+.wash {background:linear-gradient(155deg,#235f9f70,#f9c57814)}
+[data-time=dawn] .wash {background:linear-gradient(#854578bd,#ff955da1)}
+[data-time=dusk] .wash {background:linear-gradient(#0b163ae6,#573870a6)}
+.shade {background:#041127;opacity:.24}
+header,footer,.row,.brand {display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer,section {position:relative;z-index:2;text-shadow:0 1px 6px #10254466}
+.brand {font-weight:650;letter-spacing:-.7px;font-size:22px}
+svg {width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+section {z-index:auto;display:grid;grid-template-columns:1fr minmax(290px,350px);align-items:center;gap:5vw}
+h1 {font:normal clamp(78px,10vw,186px)/1 Georgia,serif;letter-spacing:-.075em;margin:12px 0 20px -.04em}
+small,footer {font-size:11px;font-weight:650;letter-spacing:.18em;text-transform:uppercase}
+p {font-size:18px;margin:0}
+section > div,aside label,aside output {position:relative;z-index:2}
+aside {display:grid;gap:24px;padding:26px;border-radius:34px;border:1px solid #fff4;background:#12233b38;box-shadow:0 16px 60px #12233b14}
+.lg-tabs button {padding:0 9px}
+label {font-weight:600;font-size:15px}
+output {font-variant-numeric:tabular-nums}
+.brightness {display:flex;align-items:center;gap:18px;margin-top:8px}
+.brightness svg {width:17px;height:17px;flex:none;position:relative;z-index:2}
+.brightness .lg-slider {flex:1;--lg-rail:#c7c8cd}
+#favorite {width:100%;height:48px}
+#favorite[aria-pressed=true] svg {fill:currentColor}
+footer a {color:inherit;text-underline-offset:5px}
+@media(max-width:780px){
+  main {padding:24px 5vw;gap:28px}
+  section {grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:34px}
+  h1 {font-size:clamp(64px,17vw,100px);margin:8px 0 12px}
+  aside {width:min(100%,360px);padding:18px;gap:17px}
+  footer {font-size:10px;letter-spacing:.1em}
+}
+@media(prefers-reduced-motion:no-preference) {
+  [role=tabpanel]:not([hidden]) {animation:reveal 0.432s ease-out}
+  #favorite[aria-pressed=true] svg {animation:beat 0.504s ease-out}
+  #reset:active svg {transform:rotate(-90deg)}
+  #reset svg {transition:transform 0.384s}
+}
+@keyframes reveal {from {opacity:0;transform:translateY(10px)}}
+@keyframes beat {35% {transform:scale(1.38)} 65% {transform:scale(.92)}}
+</style>
+<main class="lg-scene">
+  <div data-backdrop aria-hidden="true">
+    <img alt=""><div class="wash"></div><div class="shade"></div>
+  </div>
+  <header>
+    <div class="brand"><svg viewBox="0 0 32 32"><path d="M7 24a6 6 0 0 1 0-12 9 9 0 0 1 17 2 5 5 0 0 1 0 10Z"/><path d="M8 19h16M12 15h7"/></svg>Skyroom</div>
+    <button class="lg-button" id="reset"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>Reset</button>
+  </header>
+  <section aria-label="Sky preview">
+    <div>
+      <small>Light study</small>
+      <div id="dawn" hidden><h1>Sunrise</h1><p>Rose light on the horizon.</p></div>
+      <div id="day"><h1>Daylight</h1><p>Soft gold against open blue.</p></div>
+      <div id="dusk" hidden><h1>Twilight</h1><p>The last light before nightfall.</p></div>
+    </div>
+    <aside aria-label="Sky controls">
+      <div class="lg-tabs" aria-label="Time of day">
+        <button aria-controls="dawn">Dawn</button>
+        <button aria-controls="day" aria-selected="true">Day</button>
+        <button aria-controls="dusk">Dusk</button>
+      </div>
+      <div>
+        <div class="row"><label for="light">Brightness</label><output class="lg-value" for="light" data-suffix="%">70%</output></div>
+        <div class="brightness">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+          <input type="range" id="light" class="lg-slider" value="70">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+        </div>
+      </div>
+      <label class="row">Cloud cover<input class="lg-switch" type="checkbox" checked></label>
+      <button class="lg-button" data-glass="red" id="favorite" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 5 7 0 12 7 17 0 27 5 21 12Z"/></svg>
+        <span>Favorite</span>
+      </button>
+    </aside>
+  </section>
+  <footer><a href="dom.html">Atmosphere ↗</a><a href="index.html">Open glass lab ↗</a></footer>
+</main>
+<script src="photo.js"></script>
+<script src="liquid-glass.js"></script>
+<script src="liquid-glass-dom.js"></script>
+<script src="liquid-glass-ui.js"></script>
+<script>
+const $ = selector => document.querySelector(selector);
+$('img').src = window.PHOTO;
+const sky = $('[data-backdrop]');
+const light = $('#light');
+const clouds = $('.lg-switch');
+const favorite = $('#favorite');
+const favorites = new Set();
+function updateFavorite() {
+  favorite.setAttribute('aria-pressed', String(favorites.has(sky.dataset.time)));
+}
+function updateLight() {
+  $('.shade').style.opacity = (100 - light.value) * .008;
+}
+function updateClouds() { $('img').hidden = !clouds.checked; }
+sky.dataset.time = 'day';
+$('.lg-tabs').addEventListener('lg-change', event => {
+  sky.dataset.time = event.detail.panel.id;
+  updateFavorite();
+});
+clouds.onchange = updateClouds;
+light.oninput = updateLight;
+favorite.onclick = () => {
+  const key = sky.dataset.time;
+  if (!favorites.delete(key)) favorites.add(key);
+  updateFavorite();
+};
+$('#reset').onclick = () => {
+  $('[aria-controls=day]').click();
+  light.value = light.defaultValue;
+  light.dispatchEvent(new Event('input', { bubbles:true }));
+  clouds.checked = true;
+  updateClouds();
+  favorites.clear();
+  updateFavorite();
+};
+const ui = VitrumUI.mount($('main'));
+</script>
+</html>

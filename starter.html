@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vitrum · Starter</title>
+<link rel="stylesheet" href="liquid-glass-ui.css">
+<style>
+body{margin:0;background:#071122}
+.lg-scene{min-height:100svh;display:grid;place-items:center}
+[data-backdrop]{background:radial-gradient(ellipse at 24% 60%,#15cdc7,transparent 41%),radial-gradient(ellipse at 78% 40%,#b156ec,transparent 42%),#08112e}
+.lg-card{width:min(320px,88vw);padding:28px}
+h1{font-size:30px;letter-spacing:-1px;margin:0 0 28px}
+label{display:flex;justify-content:space-between;align-items:center}
+</style>
+<main class="lg-scene">
+  <div data-backdrop aria-hidden="true"></div>
+  <section class="lg-card" data-glass="smoke">
+    <h1>Vitrum</h1>
+    <label>Frost<input type="checkbox" role="switch" checked></label>
+  </section>
+</main>
+<script src="liquid-glass.js"></script>
+<script src="liquid-glass-dom.js"></script>
+<script src="liquid-glass-ui.js"></script>
+<script>
+const scene = document.querySelector('main');
+const ui = VitrumUI.mount(scene);
+scene.querySelector('input').onchange = event => {
+  scene.querySelector('.lg-card').dataset.frost = String(event.target.checked);
+};
+</script>
+</html>

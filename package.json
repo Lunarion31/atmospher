@@ -1,0 +1,67 @@
+{
+  "name": "vitrum",
+  "version": "0.4.0",
+  "private": true,
+  "main": "liquid-glass.js",
+  "files": [
+    "liquid-glass.js",
+    "liquid-glass-dom.js",
+    "liquid-glass-ui.js",
+    "liquid-glass-ui.css",
+    "react.js",
+    "index.d.ts",
+    "react.d.ts",
+    "liquid-glass-dom.d.ts",
+    "liquid-glass-ui.d.ts",
+    "index.mjs",
+    "dom.mjs",
+    "ui.mjs"
+  ],
+  "scripts": {
+    "test": "node --test test.cjs",
+    "test:dom": "node test-dom.cjs",
+    "test:ui": "node test-ui.cjs",
+    "test:design": "node test-design.cjs",
+    "test:library": "node test-library.cjs",
+    "test:controls": "node test-controls.cjs",
+    "verify": "npm test && npm run test:design && npm run test:controls && npm run test:ui && npm run test:dom && npm run test:library",
+    "release": "npm run verify && node release.cjs"
+  },
+  "types": "./index.d.ts",
+  "description": "Vitrum controls for native HTML and React with a shared WebGL 2 renderer.",
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./liquid-glass.js"
+    },
+    "./ui": {
+      "types": "./liquid-glass-ui.d.ts",
+      "import": "./ui.mjs",
+      "require": "./liquid-glass-ui.js"
+    },
+    "./dom": {
+      "types": "./liquid-glass-dom.d.ts",
+      "import": "./dom.mjs",
+      "require": "./liquid-glass-dom.js"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "default": "./react.js"
+    },
+    "./styles.css": "./liquid-glass-ui.css",
+    "./liquid-glass-*": "./liquid-glass-*",
+    "./liquid-glass.js": "./liquid-glass.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}

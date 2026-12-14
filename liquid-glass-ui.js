@@ -1,0 +1,775 @@
+// Native controls for Vitrum. Enhance a scene once, then use normal DOM events.
+(function (dom) {
+'use strict';
+// Give transitions more time without changing spring damping or gesture thresholds.
+const durationScale = 1.2;
+let nextId = 0;
+const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+
+// A damped oscillator for each independent degree of freedom. Keep velocity
+// when a gesture interrupts a return, and substep slow frames for stability.
+function spring(value) {
+  return { value, target:value, velocity:0 };
+}
+function advance(s, dt, frequency = 31, damping = .72) {
+  while (dt > 0) {
+    const h = Math.min(dt, 1/180);
+    s.velocity += ((s.target - s.value) * frequency ** 2 - 2*damping*frequency*s.velocity) * h;
+    s.value += s.velocity*h;
+    dt -= h;
+  }
+  if (Math.abs(s.value-s.target) < .001 && Math.abs(s.velocity) < .03) {
+    s.value = s.target;
+    s.velocity = 0;
+    return false;
+  }
+  return true;
+}
+
+// Red and green encode inverse sampling offsets. A broad magnifying center
+// transitions into a steep curved rim, then back to neutral outside the pill.
+const fields = new Map();
+function lensField(slider) {
+  if (fields.has(slider)) return fields.get(slider);
+  const canvas = document.createElement('canvas');
+  canvas.width = 240;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(240,144);
+  for (let i=0; i<240*144; i++) {
+    const x = (i%240 + .5 - 120)/72, y = (Math.floor(i/240)+.5-72)/72;
+    const dx = x - clamp(x,-2/3,2/3);
+    const d = Math.hypot(dx,y);
+    const edge = Math.exp(-((d-.82)**2)/.013);
+    const fade = clamp((1-d)*12,0,1);
+    const horizontal = slider ? 7*x + 54*dx*edge : 31*x + 47*dx*edge;
+    const vertical = slider ? y*(6 + 17*edge) : y*(40 + 52*edge);
+    pixels.data.set([128-fade*horizontal,128-fade*vertical,0,255],i*4);
+  }
+  ctx.putImageData(pixels,0,0);
+  fields.set(slider,canvas.toDataURL());
+  return fields.get(slider);
+}
+// Keep glyphs out of the displacement map. Magnify each label as a unit
+// above the moving WebGL surface, so only the backdrop is refracted.
+function createTabLens(list) {
+  const tabs = [...list.querySelectorAll(':scope > button')];
+  const properties = ['--lg-x-lens','--lg-w-lens','--lg-h-lens','--lg-solid'];
+  function hide() {
+    if (!list.classList.contains('lg-open')) return;
+    list.classList.remove('lg-open');
+    for (const name of properties) list.style.removeProperty(name);
+    for (const tab of tabs) tab.style.removeProperty('--lg-zoom');
+  }
+  return {
+    draw(x,w,h,amount) {
+      if (amount < .005) return hide();
+      const zooms = tabs.map(tab => {
+        const distance = Math.abs(x - tab.offsetLeft - tab.offsetWidth/2);
+        const t = clamp(1-distance/(w*.73),0,1);
+        return 1 + .105*amount*t*t*(3-2*t);
+      });
+      if (!list.classList.contains('lg-open')) list.classList.add('lg-open');
+      list.style.setProperty('--lg-x-lens', x+'px');
+      list.style.setProperty('--lg-w-lens', w+'px');
+      list.style.setProperty('--lg-h-lens', h+'px');
+      list.style.setProperty('--lg-solid', 1-amount);
+      tabs.forEach((tab,i) => tab.style.setProperty('--lg-zoom',zooms[i]));
+    },
+    destroy: hide
+  };
+}
+
+function createLens(el) {
+  const id = 'lg-optics-' + ++nextId;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none';
+  svg.setAttribute('aria-hidden','true');
+  svg.innerHTML = `<filter id="${id}" x="-50%" y="-100%" width="200%" height="300%"
+      primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <feFlood flood-color="rgb(128,128,0)" result="flat"/>
+    <feImage preserveAspectRatio="none" result="lens"/>
+    <feComposite in="lens" in2="flat" operator="over" result="field"/>
+    <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale="0"/>
+  </filter>`;
+  const slider = el.matches('input.lg-slider');
+  const map = svg.querySelector('feImage');
+  map.setAttribute('href', lensField(slider));
+  const bend = svg.querySelector('feDisplacementMap');
+  const rim = document.createElement('div');
+  rim.className = slider ? 'lg-lens lg-range-lens' : 'lg-lens';
+  rim.setAttribute('aria-hidden','true');
+  document.body.append(svg,rim);
+  function hide() {
+    rim.hidden = true;
+    el.classList.remove('lg-open');
+    el.style.removeProperty('--lg-filter');
+    el.style.removeProperty('--lg-solid');
+  }
+  hide();
+  return {
+    draw(x,w,h,amount) {
+      if (amount < .005) return hide();
+      const rect = el.getBoundingClientRect();
+      const left = x - w/2, top = (rect.height-h)/2;
+      map.setAttribute('x',left);
+      map.setAttribute('y',top);
+      map.setAttribute('width',w);
+      map.setAttribute('height',h);
+      bend.setAttribute('scale',amount*h*(slider ? .86 : .66));
+      if (slider) rim.style.setProperty('--lg-open',amount);
+      if (!slider) el.style.setProperty('--lg-solid',String(1-amount));
+      if (!el.classList.contains('lg-open')) {
+        el.style.setProperty('--lg-filter','url(#'+id+')');
+        el.classList.add('lg-open');
+      }
+      rim.hidden = false;
+      Object.assign(rim.style,{width:w+'px',height:h+'px',opacity:slider ? 1 : amount,
+        transform:'translate3d('+(rect.left+left)+'px,'+(rect.top+top)+'px,0)'});
+    },
+    destroy() { hide(); svg.remove(); rim.remove(); }
+  };
+}
+
+function mount(scene, options) {
+  const events = new AbortController();
+  const listen = (target, type, fn) => target.addEventListener(type, fn, { signal: events.signal });
+  const sliders = [...scene.querySelectorAll('input.lg-slider')];
+  const switches = [...scene.querySelectorAll('input.lg-switch')];
+  const lists = [...scene.querySelectorAll('.lg-tabs')];
+  for (const el of [...switches, ...lists, ...scene.querySelectorAll('.lg-button,.lg-checkbox,.lg-badge,.lg-card,.lg-toast,.lg-options')]) {
+    el.dataset.glass ??= 'smoke';
+  }
+  for (const el of switches) el.setAttribute('role', 'switch');
+
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const counters = new Map();
+  for (const output of scene.querySelectorAll('output.lg-value[for]')) {
+    const slider = sliders.find(el => el.id && output.htmlFor.contains(el.id));
+    if (slider) counters.set(slider,output);
+  }
+
+  // Match places from the right so crossing 9/10 or 99/100 preserves units.
+  // The outgoing glyph is generated by CSS, keeping output.value accurate.
+  function roll(input) {
+    const output = counters.get(input);
+    if (!output) return;
+    const value = input.value;
+    const previous = output.dataset.lgLast;
+    const suffix = output.dataset.suffix || '';
+    if (previous === value && output.value === value + suffix) return;
+    const direction = Number(value) > Number(previous) ? 1 : -1;
+    // Keep a running roll alive through bursts of input instead of
+    // replacing the digit and restarting its animation on every event.
+    if (previous?.length !== value.length || output.children.length !== value.length) {
+      output.replaceChildren(...Array.from(value, () => document.createElement('span')),suffix);
+    }
+    Array.from(value).forEach((char,i) => {
+      const glyph = output.children[i];
+      const old = previous?.at(i-value.length);
+      if (glyph.textContent !== char) glyph.textContent = char;
+      if (old && old !== char && !motion.matches && !glyph.hasAttribute('data-old')) {
+        glyph.dataset.old = old;
+        glyph.style.setProperty('--lg-sign',direction);
+        const finish = () => {
+          delete glyph.dataset.old;
+          glyph.removeEventListener('animationend',finish);
+          glyph.removeEventListener('animationcancel',finish);
+        };
+        glyph.addEventListener('animationend',finish);
+        glyph.addEventListener('animationcancel',finish);
+      }
+    });
+    output.dataset.lgLast = value;
+  }
+  function update(input) {
+    const min = input.min === '' ? 0 : Number(input.min);
+    const max = input.max === '' ? 100 : Number(input.max);
+    const percent = max > min ? 100 * (input.valueAsNumber - min) / (max - min) : 0;
+    input.style.setProperty('--lg-progress', percent + '%');
+    input.style.setProperty('--lg-inset', (25 - percent*.5) + 'px');
+    input.classList.toggle('lg-empty', percent === 0);
+    roll(input);
+  }
+  for (const slider of sliders) {
+    listen(slider, 'input', () => update(slider));
+    listen(slider, 'lg-sync', () => update(slider));
+    update(slider);
+  }
+  const sync = () => sliders.forEach(update);
+  for (const form of new Set(sliders.map(el => el.form).filter(Boolean))) {
+    listen(form, 'reset', () => queueMicrotask(sync));
+  }
+
+  const indicators = new Map();
+  function positionIndicator(list) {
+    const tab = list.querySelector(':scope > [aria-selected=true]');
+    if (!tab || !tab.offsetWidth) return;
+    list.style.setProperty('--lg-x', tab.offsetLeft + 'px');
+    list.style.setProperty('--lg-width', tab.offsetWidth + 'px');
+  }
+  const sizes = new ResizeObserver(entries => {
+    for (const list of new Set(entries.map(e => e.target.parentElement))) {
+      if (indicators.has(list)) positionIndicator(list);
+    }
+  });
+  for (const list of lists) {
+    list.setAttribute('role', 'tablist');
+    const tabs = [...list.querySelectorAll(':scope > button')];
+    const panels = tabs.map(tab => {
+      const id = tab.getAttribute('aria-controls');
+      const panel = scene.ownerDocument.getElementById(id);
+      if (!panel || !scene.contains(panel)) throw new Error('Missing tab panel: ' + id);
+      tab.type = 'button';
+      tab.id ||= 'lg-tab-' + ++nextId;
+      tab.setAttribute('role', 'tab');
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+      return panel;
+    });
+    const indicator = document.createElement('span');
+    indicator.className = 'lg-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    list.prepend(indicator);
+    indicators.set(list, indicator);
+    tabs.forEach(tab => sizes.observe(tab));
+    function select(active, notify) {
+      if (!active || active.disabled) return;
+      const changed = active.getAttribute('aria-selected') !== 'true';
+      tabs.forEach((tab, i) => {
+        const selected = active === tab;
+        tab.tabIndex = selected ? 0 : -1;
+        tab.setAttribute('aria-selected', String(selected));
+        panels[i].hidden = !selected;
+      });
+      positionIndicator(list);
+      if (notify && changed) active.dispatchEvent(new CustomEvent('lg-change', {
+        bubbles: true, detail: { tab: active, panel: panels[tabs.indexOf(active)] }
+      }));
+    }
+    select(tabs.find(t => !t.disabled && t.getAttribute('aria-selected') === 'true') ||
+      tabs.find(t => !t.disabled), false);
+    for (const tab of tabs) {
+      listen(tab, 'click', () => select(tab, true));
+      listen(tab, 'keydown', event => {
+        const enabled = tabs.filter(t => !t.disabled);
+        const index = enabled.indexOf(tab);
+        const direction = getComputedStyle(list).direction === 'rtl' ? -1 : 1;
+        const keys = { Home: 0, End: enabled.length - 1,
+          ArrowLeft: index - direction, ArrowRight: index + direction };
+        if (!Object.hasOwn(keys, event.key)) return;
+        event.preventDefault();
+        const target = enabled[(keys[event.key] + enabled.length) % enabled.length];
+        select(target, true);
+        target.focus();
+      });
+    }
+  }
+  const lifts = new Map();
+  const foreground = new Set([...sliders,...counters.values()].filter(el => !el.hasAttribute('data-glass')));
+  const surfaces = new Map(indicators);
+  const renderer = dom.mount(scene, {...options, lifts, foreground, surfaces});
+  // Run before the host's input handler changes the backdrop. Browsers may
+  // flush mutation observers between listeners on the same input event.
+  scene.addEventListener('input', event => {
+    if (sliders.includes(event.target)) renderer.deferBackdrop();
+  }, {capture:true, signal:events.signal});
+  // Animate the measured surface along with its DOM content.
+  const animations = new Map();
+  function pop(el, from = .86) {
+    if (motion.matches || !el.animate) return;
+    const current = getComputedStyle(el).scale;
+    animations.get(el)?.cancel();
+    const frames = [{scale:String(from)},{scale:'1.035',offset:.58},{scale:'1'}];
+    if(el.matches('.lg-checkbox')) {
+      frames[0].offset=.22;
+      frames.unshift({scale:current==='none'?'1':current});
+    }
+    const animation = el.animate(frames,
+      {duration:300*durationScale,easing:'cubic-bezier(.22,.61,.36,1)'});
+    animations.set(el,animation);
+    renderer.track(animation);
+    animation.finished.then(()=>{ if (animations.get(el)===animation) animations.delete(el); },()=>{});
+  }
+  for (const input of scene.querySelectorAll('.lg-checkbox')) {
+    listen(input,'change',()=>pop(input,.925));
+  }
+
+  const dismissers = [], menuResets = [];
+  for (const group of scene.querySelectorAll('.lg-dropdown,.lg-menu')) {
+    const trigger = group.querySelector(':scope > button');
+    const panel = group.querySelector(':scope > .lg-options');
+    if (!trigger || !panel) continue;
+    const dropdown = group.classList.contains('lg-dropdown');
+    const choices = () => [...panel.querySelectorAll('button:not(:disabled)')];
+    const items = [...panel.querySelectorAll('button')];
+    const field = group.querySelector('input[type=hidden]');
+    const text = trigger.querySelector('[data-label]') || trigger;
+    trigger.id ||= 'lg-trigger-' + ++nextId;
+    panel.id ||= 'lg-options-' + ++nextId;
+    trigger.type = 'button';
+    trigger.setAttribute('aria-controls',panel.id);
+    trigger.setAttribute('aria-haspopup','menu');
+    panel.setAttribute('role','menu');
+    panel.setAttribute('aria-labelledby',trigger.id);
+    for (const item of items) {
+      item.type='button';
+      item.tabIndex=-1;
+      item.setAttribute('role', dropdown ? 'menuitemradio' : 'menuitem');
+    }
+    function choose(item) {
+      if (!item) return;
+      for(const option of items) option.setAttribute('aria-checked',String(option===item));
+      text.textContent=item.textContent.trim();
+      if(field) field.value=item.value;
+    }
+    if(dropdown) {
+      const initial=items.find(i=>i.getAttribute('aria-checked')==='true') || choices()[0];
+      choose(initial);
+      if(trigger.form) listen(trigger.form,'reset',()=>queueMicrotask(()=>choose(initial)));
+    }
+    // Keep the trigger in layout and drive a single WebGL silhouette from
+    // its resting bounds to the menu bounds. The options keep native hit areas.
+    const shell = document.createElement('span');
+    shell.className='lg-morph';
+    shell.setAttribute('aria-hidden','true');
+    group.append(shell);
+    surfaces.set(panel,null);
+    const expansion = spring(0), breadth = spring(0);
+    let width, height, center, up;
+    function finishClosed(){
+      panel.hidden=true;
+      panel.inert=false;
+      surfaces.delete(trigger);
+      group.classList.remove('lg-expanded');
+      group.style.removeProperty('--lg-label');
+      shell.hidden=true;
+    }
+    function morph(dt){
+      // The rim widens first. Height follows, then the sides tuck back in.
+      // Both springs retain velocity when an opening is interrupted.
+      const opening = expansion.target === 1;
+      const vertical = advance(expansion,dt/durationScale,opening ? 15 : 18,.71);
+      const horizontal = advance(breadth,dt/durationScale,opening ? 22 : 14,.67);
+      const moving = vertical || horizontal;
+      poseChanged=true;
+      if(!moving && !expansion.target){finishClosed();return false}
+      const t=expansion.value, start=group.offsetHeight;
+      const h=start+(height-start)*t;
+      const spread=breadth.value;
+      const w=group.offsetWidth+(width-group.offsetWidth)*spread + 17*(spread-t);
+      Object.assign(shell.style,{
+        width:w+'px',height:h+'px',top:(up?start-h:0)+'px',
+        left:((group.offsetWidth/2)*(1-t)+center*t-w/2)+'px',
+        borderRadius:(start/2+(20-start/2)*t)+'px'
+      });
+      group.style.setProperty('--lg-label',clamp(1-t*2.3,0,1));
+      const progress=clamp(t,0,1);
+      shell.style.setProperty("--lg-expansion",progress);
+      items.forEach((item,i)=>{
+        const rank=up ? items.length-i-1 : i;
+        const start=.19+.36*rank/Math.max(1,items.length-1);
+        const f=clamp((progress-start)/.45,0,1);
+        item.style.opacity=f*f*(3-2*f);
+        item.style.translate='0 '+((up?1:-1)*(1-f)*10)+'px';
+      });
+      if (!opening && t<.16) panel.hidden=true;
+      const cut=Math.max(0,height-h);
+      panel.style.clipPath='inset('+(up?cut:0)+'px 0 '+(up?0:cut)+'px 0 round 18px)';
+      return moving;
+    }
+    function transition(target){
+      breadth.target=expansion.target=target;
+      if(motion.matches || !scene.hasAttribute('data-glass-ready')){
+        breadth.value=expansion.value=target;
+        breadth.velocity=expansion.velocity=0;
+        if(target) morph(0); else finishClosed();
+      } else {
+        morph(0);
+        wake(morph);
+      }
+    }
+    function close(focus=false) {
+      if(!expansion.target) return;
+      expansion.target=0;
+      panel.inert=true;
+      trigger.setAttribute('aria-expanded','false');
+      group.classList.remove('lg-showing');
+      transition(0);
+      if(focus) trigger.focus({preventScroll:true});
+    }
+    panel.hidden=true;
+    trigger.setAttribute('aria-expanded','false');
+    finishClosed();
+    function settleMenu(){
+      breadth.value=expansion.value=expansion.target;
+      breadth.velocity=expansion.velocity=0;
+      if(expansion.target) morph(0); else finishClosed();
+    }
+    menuResets.push(settleMenu);
+    dismissers.push(()=>{
+      panel.hidden=true;
+      trigger.setAttribute('aria-expanded','false');
+      group.classList.remove('lg-showing');
+      expansion.target=0;
+      finishClosed();
+      shell.remove();
+    });
+    function layoutMenu(){
+      const bounds=scene.getBoundingClientRect(), anchor=group.getBoundingClientRect();
+      const below=Math.min(bounds.bottom,innerHeight)-anchor.top-5;
+      const above=anchor.bottom-Math.max(0,bounds.top)-5;
+      up=below<panel.scrollHeight && above>below;
+      panel.classList.toggle('lg-above',up);
+      panel.style.maxHeight=Math.max(48,up?above:below)+'px';
+      width=panel.offsetWidth;
+      height=panel.offsetHeight;
+      center=Math.max(bounds.left+width/2+4,
+        Math.min(anchor.left+anchor.width/2,bounds.right-width/2-4))-anchor.left;
+      panel.style.left=center+'px';
+    }
+    listen(window,'resize',()=>{
+      if(!panel.hidden){layoutMenu();morph(0)}
+    });
+    function open(last=false) {
+      const enabled=choices();
+      if(!enabled.length) return;
+      panel.hidden=false;
+      panel.inert=false;
+      shell.hidden=false;
+      surfaces.set(trigger,shell);
+      group.classList.add('lg-expanded','lg-showing');
+      trigger.setAttribute('aria-expanded','true');
+      layoutMenu();
+      transition(1);
+      const current=enabled.find(i=>i.getAttribute('aria-checked')==='true');
+      (last ? enabled.at(-1) : current || enabled[0]).focus({preventScroll:true});
+    }
+    listen(trigger,'click',()=>expansion.target?close():open());
+    listen(group,'keydown',e=>{
+      if(e.key==='Escape' && expansion.target){e.preventDefault();e.stopPropagation();close(true);return}
+      const enabled=choices(), at=enabled.indexOf(e.target);
+      if(!enabled.length) return;
+      if(!expansion.target) {
+        if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();open(e.key==='ArrowUp')}
+        return;
+      }
+      const keys={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:enabled.length-1};
+      if(Object.hasOwn(keys,e.key)){
+        e.preventDefault();
+        enabled[(keys[e.key]+enabled.length)%enabled.length].focus();
+      } else if(e.key.length===1 && !e.ctrlKey && !e.metaKey && e.key!==' ') {
+        const ordered=enabled.slice(at+1).concat(enabled.slice(0,at+1));
+        ordered.find(btn=>btn.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
+      }
+    });
+    listen(panel,'click',e=>{
+      const item=e.target.closest('button');
+      if(!item || item.disabled || !items.includes(item))return;
+      if(dropdown) choose(item);
+      close(true);
+      group.dispatchEvent(new CustomEvent('lg-select',{bubbles:true, detail:{value:item.value,item}}));
+    });
+    listen(document,'pointerdown',e=>{if(!panel.hidden && !group.contains(e.target)) close()});
+    listen(group,'focusout',e=>{if(!group.contains(e.relatedTarget) && !panel.hidden) close()});
+  }
+
+  const toasts = new Map();
+  for(const toast of scene.querySelectorAll('.lg-toast')){
+    let timer, origin;
+    toast.setAttribute('role','status');
+    function dismiss(){
+      clearTimeout(timer);
+      if(toast.contains(document.activeElement)) origin?.focus();
+      toast.hidden=true;
+    }
+    function arm(){
+      clearTimeout(timer);
+      const delay=Number(toast.dataset.duration ?? 4000);
+      if(delay>0 && !toast.matches(':hover,:focus-within')) timer=setTimeout(dismiss,delay);
+    }
+    function show(){
+      if(!toast.contains(document.activeElement)) origin=document.activeElement;
+      const time=toast.querySelector('time[data-toast-time]');
+      if(time){
+        const now=new Date();
+        time.dateTime=now.toISOString();
+        time.textContent=now.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+      }
+      toast.hidden=false;
+      pop(toast,.95);
+      arm();
+    }
+    listen(toast,'mouseenter',()=>clearTimeout(timer));
+    listen(toast,'mouseleave',arm);
+    listen(toast,'focusin',()=>clearTimeout(timer));
+    listen(toast,'focusout',()=>queueMicrotask(()=>{if(!toast.hidden)arm()}));
+    listen(toast,'keydown',e=>{if(e.key==='Escape')dismiss()});
+    listen(toast,'click',e=>{if(e.target.closest('[data-dismiss]'))dismiss()});
+    dismissers.push(dismiss);
+    toasts.set(toast.id,show);
+    if(!toast.hidden)show();
+  }
+  listen(scene,'click',event=>{
+    const source=event.target.closest('[data-toast]');
+    if(source)toasts.get(source.dataset.toast)?.();
+  });
+
+  let poseChanged = false;
+  const active = new Set(), cleanups = [], lenses = [];
+  let frame = 0, last = 0;
+  function wake(tick) {
+    if (motion.matches) return;
+    active.add(tick);
+    if (!frame) {
+      last = performance.now();
+      frame = requestAnimationFrame(step);
+    }
+  }
+  function step(now) {
+    const dt = clamp((now-last)/1000, .001, .05);
+    last = now;
+    poseChanged = false;
+    for (const tick of active) if (!tick(dt)) active.delete(tick);
+    if (poseChanged) renderer.flushPose();
+    frame = active.size ? requestAnimationFrame(step) : 0;
+  }
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    active.clear();
+    for (const reset of cleanups) reset();
+    lifts.clear();
+    menuResets.forEach(reset=>reset());
+  }
+  listen(window,'blur',stop);
+  listen(motion,'change',stop);
+
+  for (const button of scene.querySelectorAll('.lg-button')) {
+    const lift = spring(0), x = spring(0), y = spring(0);
+    let press, hover = false;
+    function tick(dt) {
+      poseChanged = true;
+      if (button.parentElement.classList.contains('lg-expanded')) { reset(); return false; }
+      const settle = dt / durationScale;
+      const follow = press ? dt : settle;
+      const moving = [advance(lift,settle,30,.57),advance(x,follow,25,.55),advance(y,follow,25,.55)].some(Boolean);
+      const height = Math.max(0,lift.value);
+      if (!moving && height === 0) { reset(); return false; }
+      if (!button.offsetWidth || !button.offsetHeight) { reset(); return false; }
+      const sx = 1 + (10*height+Math.abs(x.value)*.62)/button.offsetWidth;
+      const sy = 1 + (8*height+Math.abs(y.value)*.62)/button.offsetHeight;
+      button.style.setProperty('--lg-move',x.value+'px '+y.value+'px');
+      button.style.setProperty('--lg-size',sx+' '+sy);
+      button.style.setProperty('--lg-lift',height);
+      lifts.set(button,height);
+      return moving;
+    }
+    function reset() {
+      press = null;
+      hover = false;
+      for (const s of [lift,x,y]) s.value = s.target = s.velocity = 0;
+      lifts.delete(button);
+      for (const key of ['--lg-move','--lg-size','--lg-lift']) button.style.removeProperty(key);
+    }
+    cleanups.push(reset);
+    function target() {
+      if (motion.matches) return;
+      lift.target = press ? 1 : hover ? .47 : 0;
+      wake(tick);
+    }
+    listen(button,'pointerenter', e => {
+      if (!button.disabled && e.pointerType === 'mouse') { hover = true; target(); }
+    });
+    listen(button,'pointerleave', () => { hover = false; target(); });
+    listen(button,'pointerdown', e => {
+      if (!e.isPrimary || e.button || button.disabled || motion.matches) return;
+      press = e;
+      target();
+    });
+    listen(window,'pointermove', e => {
+      if (!press || press.pointerId !== e.pointerId) return;
+      const dx = e.clientX-press.clientX, dy = e.clientY-press.clientY;
+      const resistance = 13/(60+Math.hypot(dx,dy));
+      x.target = dx*resistance;
+      y.target = dy*resistance;
+      wake(tick);
+    });
+    function release(e) {
+      if (!press || e.pointerId !== press.pointerId) return;
+      press = null;
+      if (lift.value < .65) lift.velocity += 35;
+      x.target = y.target = 0;
+      target();
+    }
+    listen(window,'pointerup',release);
+    listen(window,'pointercancel',release);
+    listen(button,'click',e => {
+      if (e.detail === 0 && !motion.matches) { lift.velocity = 48; target(); }
+    });
+  }
+
+  for (const el of [...lists,...sliders,...switches]) {
+    const tabs = lists.includes(el), toggle = switches.includes(el);
+    const lens = tabs ? createTabLens(el) : createLens(el);
+    lenses.push(lens);
+    const selected = () => el.querySelector('[aria-selected=true]');
+    const center = tab => tab.offsetLeft+tab.offsetWidth/2;
+    const rtl = () => getComputedStyle(el).direction === 'rtl';
+    function destination() {
+      if (tabs) return selected() ? center(selected()) : 0;
+      if (toggle) return el.checked !== rtl() ? el.clientWidth-17 : 17;
+      const fraction = parseFloat(el.style.getPropertyValue('--lg-progress'))/100;
+      return 25 + (el.clientWidth-50)*(rtl() ? 1-fraction : fraction);
+    }
+    const position = spring(destination()), open = spring(0), strain = spring(0);
+    function nearestTab() {
+      const distance = tab => Math.abs(center(tab)-position.target);
+      return [...el.querySelectorAll(':scope > button:enabled')]
+        .sort((a,b)=>distance(a)-distance(b))[0];
+    }
+    const tabWidth = tabs && spring(selected()?.offsetWidth || 60);
+    let press, lastX, lastTime, speed, dragged, closeAt = 0;
+    function tick(dt) {
+      const waiting = !press && performance.now()<closeAt;
+      if (!press || (!tabs && !toggle)) position.target = destination();
+      open.target = press || waiting ? 1 : 0;
+      // A press starts a glide. Only actual dragging needs finger-speed tracking.
+      const glide = tabs && !dragged;
+      const sliding = glide ? advance(position,dt/durationScale,9,.83)
+        : advance(position,press ? dt : dt/durationScale,press ? 54 : 32,press ? .85 : .69);
+      const changing = advance(open,dt/durationScale,glide ? 16 : 34,glide ? .81 : .68);
+      // Shape has its own inertia. A reversal carries the existing stretch
+      // through zero velocity instead of snapping back to a round lens.
+      strain.target = (glide ? .12 : .26) * Math.tanh(Math.abs(position.velocity)/800);
+      const deforming = advance(strain,press ? dt : dt/durationScale,45,.59);
+      const stretch = clamp(strain.value,-.04,.28);
+      const amount = clamp(open.value,0,1);
+      // Follow the new label width without jumping on selection.
+      if (tabs) tabWidth.target = (press ? nearestTab() : selected())?.offsetWidth || 60;
+      const resizing = tabs && advance(tabWidth,dt/durationScale,glide ? 11 : 32,.82);
+      const base = tabs ? tabWidth.value : toggle ? 26 : 50;
+      const height = tabs ? el.clientHeight-8 : 26;
+      const w = (base+(tabs ? 13 : toggle ? 17 : 40)*open.value)*(1+stretch);
+      const h = (height+(tabs ? 14 : toggle ? 12 : 20)*open.value)/Math.pow(1+stretch,.8);
+      if (tabs) poseChanged = true;
+      lens.draw(position.value,w,h,amount);
+      return sliding || resizing || changing || deforming || waiting;
+    }
+    function reveal(ms) {
+      if (motion.matches) return;
+      closeAt = performance.now()+ms*durationScale;
+      wake(tick);
+    }
+    function reset() {
+      press = null;
+      strain.value = strain.target = strain.velocity = 0;
+      open.value = open.target = open.velocity = position.velocity = closeAt = 0;
+      if (tabs) {
+        tabWidth.value = tabWidth.target = selected()?.offsetWidth || 60;
+        tabWidth.velocity = 0;
+      }
+      position.value = position.target = destination();
+      lens.draw(0,0,0,0);
+    }
+    cleanups.push(reset);
+    if (tabs) listen(el,'lg-change',() => {
+      dragged = false;
+      // Keep the previous position visible until the first spring frame.
+      if (!motion.matches && !el.classList.contains('lg-open')) {
+        open.value = .006;
+        lens.draw(position.value,tabWidth.value,el.clientHeight-8,open.value);
+      }
+      reveal(450);
+    });
+    else listen(el,toggle ? 'change' : 'input',() => reveal(145));
+    listen(el,'pointerdown',e => {
+      if (e.button || !e.isPrimary || el.disabled || press || e.target.disabled) return;
+      if (tabs && !e.target.closest('button')) return;
+      if (!active.has(tick)) position.value = destination();
+      press = e;
+      speed = 0;
+      dragged = false;
+      lastTime = e.timeStamp;
+      lastX = e.clientX;
+      if (tabs) {
+        const tab = e.target.closest('button');
+        if (tab) position.target = center(tab);
+      } else position.target = destination();
+      reveal(160);
+    });
+    listen(window,'pointermove',e => {
+      if (!press || press.pointerId !== e.pointerId) return;
+      const dx = e.clientX-press.clientX;
+      if (Math.abs(dx)>4) dragged = true;
+      speed = (e.clientX-lastX)/Math.max(1,e.timeStamp-lastTime);
+      lastX = e.clientX;
+      lastTime = e.timeStamp;
+      if (dragged && (tabs || toggle)) {
+        const edge = toggle ? 17 : 20;
+        position.target = clamp(e.clientX-el.getBoundingClientRect().left,edge,el.clientWidth-edge);
+      }
+      wake(tick);
+    });
+    function release(e) {
+      if (!press || e.pointerId !== press.pointerId) return;
+      press = null;
+      if (dragged && e.type === 'pointerup' && (tabs || toggle)) {
+        // A drag commits once. Suppress the compatibility click from the same pointer.
+        const block = event => {
+          if (event.detail) { event.preventDefault(); event.stopImmediatePropagation(); }
+        };
+        el.addEventListener('click',block,true);
+        setTimeout(()=>el.removeEventListener('click',block,true),0);
+        if (tabs) {
+          const nearest = nearestTab();
+          nearest?.focus();
+          nearest?.click();
+        } else {
+          const flick = e.timeStamp-lastTime<90 && Math.abs(speed)>.55;
+          const checked = flick ? !el.checked : (position.target>el.clientWidth/2) !== rtl();
+          if (checked !== el.checked) el.click();
+        }
+      }
+      reveal(e.type === 'pointercancel' ? 0 : 95);
+    }
+    listen(window,'pointerup',release);
+    listen(window,'pointercancel',release);
+    const align = () => {
+      if (press || active.has(tick)) wake(tick);
+      else position.value = destination();
+    };
+    window.addEventListener('scroll',align,{capture:true,signal:events.signal});
+    listen(window,'resize',align);
+    if (toggle && el.form) listen(el.form,'reset',()=>queueMicrotask(align));
+
+  }
+
+  return {
+    showToast(id) { toasts.get(id)?.(); },
+    redraw: renderer.redraw,
+    refresh() { sync(); lists.forEach(positionIndicator); renderer.refresh(); },
+    destroy() {
+      events.abort();
+      animations.forEach(a=>a.cancel());
+      dismissers.forEach(close=>close());
+      stop();
+      lenses.forEach(lens => lens.destroy());
+      counters.forEach(output => {
+        delete output.dataset.lgLast;
+        output.textContent = output.value;
+      });
+      sizes.disconnect();
+      renderer.destroy();
+      indicators.forEach((indicator, list) => {
+        indicator.remove();
+        list.style.removeProperty('--lg-x');
+        list.style.removeProperty('--lg-width');
+      });
+    }
+  };
+}
+const api = Object.freeze({ mount });
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+else globalThis.VitrumUI = globalThis.LiquidGlassUI = api;
+})(typeof module !== 'undefined' && module.exports ? require('./liquid-glass-dom.js') : globalThis.LiquidGlassDOM);
