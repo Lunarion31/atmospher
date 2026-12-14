@@ -17,7 +17,7 @@ const path = require('node:path');
       const draw = gl.drawArrays;
       gl.drawArrays = function(...args) { window.draws++; return draw.apply(this, args); };
     });
-    await page.goto(pathToFileURL(path.resolve(__dirname, 'dom.html')).href);
+    await page.goto(pathToFileURL(path.resolve(__dirname,'../examples', 'dom.html')).href);
     const ready = () => page.waitForSelector('[data-glass-ready]', {timeout:6000});
     await ready();
     const count = () => page.evaluate(() => draws);

@@ -2,32 +2,32 @@
   "name": "vitrum",
   "version": "0.4.0",
   "private": true,
-  "main": "liquid-glass.js",
+  "main": "src/liquid-glass.js",
   "files": [
-    "liquid-glass.js",
-    "liquid-glass-dom.js",
-    "liquid-glass-ui.js",
-    "liquid-glass-ui.css",
-    "react.js",
-    "index.d.ts",
-    "react.d.ts",
-    "liquid-glass-dom.d.ts",
-    "liquid-glass-ui.d.ts",
-    "index.mjs",
-    "dom.mjs",
-    "ui.mjs"
+    "src/liquid-glass.js",
+    "src/liquid-glass-dom.js",
+    "src/liquid-glass-ui.js",
+    "src/liquid-glass-ui.css",
+    "src/react.js",
+    "src/index.d.ts",
+    "src/react.d.ts",
+    "src/liquid-glass-dom.d.ts",
+    "src/liquid-glass-ui.d.ts",
+    "src/index.mjs",
+    "src/dom.mjs",
+    "src/ui.mjs"
   ],
   "scripts": {
-    "test": "node --test test.cjs",
-    "test:dom": "node test-dom.cjs",
-    "test:ui": "node test-ui.cjs",
-    "test:design": "node test-design.cjs",
-    "test:library": "node test-library.cjs",
-    "test:controls": "node test-controls.cjs",
+    "test": "node --test tests/test.cjs",
+    "test:dom": "node tests/test-dom.cjs",
+    "test:ui": "node tests/test-ui.cjs",
+    "test:design": "node tests/test-design.cjs",
+    "test:library": "node tests/test-library.cjs",
+    "test:controls": "node tests/test-controls.cjs",
     "verify": "npm test && npm run test:design && npm run test:controls && npm run test:ui && npm run test:dom && npm run test:library",
-    "release": "npm run verify && node release.cjs"
+    "release": "npm run verify && node scripts/release.cjs"
   },
-  "types": "./index.d.ts",
+  "types": "./src/index.d.ts",
   "description": "Vitrum controls for native HTML and React with a shared WebGL 2 renderer.",
   "peerDependencies": {
     "react": ">=18"
@@ -39,27 +39,27 @@
   },
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "import": "./index.mjs",
-      "require": "./liquid-glass.js"
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs",
+      "require": "./src/liquid-glass.js"
     },
     "./ui": {
-      "types": "./liquid-glass-ui.d.ts",
-      "import": "./ui.mjs",
-      "require": "./liquid-glass-ui.js"
+      "types": "./src/liquid-glass-ui.d.ts",
+      "import": "./src/ui.mjs",
+      "require": "./src/liquid-glass-ui.js"
     },
     "./dom": {
-      "types": "./liquid-glass-dom.d.ts",
-      "import": "./dom.mjs",
-      "require": "./liquid-glass-dom.js"
+      "types": "./src/liquid-glass-dom.d.ts",
+      "import": "./src/dom.mjs",
+      "require": "./src/liquid-glass-dom.js"
     },
     "./react": {
-      "types": "./react.d.ts",
-      "default": "./react.js"
+      "types": "./src/react.d.ts",
+      "default": "./src/react.js"
     },
-    "./styles.css": "./liquid-glass-ui.css",
-    "./liquid-glass-*": "./liquid-glass-*",
-    "./liquid-glass.js": "./liquid-glass.js"
+    "./styles.css": "./src/liquid-glass-ui.css",
+    "./liquid-glass-*": "./src/liquid-glass-*",
+    "./liquid-glass.js": "./src/liquid-glass.js"
   },
   "devDependencies": {
     "playwright-core": "1.62.1"

@@ -10,7 +10,7 @@ const {pathToFileURL}=require('node:url');
     p.on('pageerror',e=>errors.push(e.message));
     p.on('console',m=>{if(m.type()==='warning')errors.push(m.text())});
     p.setDefaultTimeout(6500);
-    const url=name=>pathToFileURL(path.resolve(__dirname,name)).href;
+    const url=name=>pathToFileURL(path.resolve(__dirname,'../examples',name)).href;
     await p.goto(url('library.html'));
     for(const key of ['overview','materials','button','icon-button','tabs','slider','switch','card','optics']){
       await p.locator('nav a[href="#'+key+'"]').click();

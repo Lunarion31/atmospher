@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vitrum · Materials</title>
-<link rel="icon" href="vitrum.svg" type="image/svg+xml">
+<link rel="icon" href="assets/vitrum.svg" type="image/svg+xml">
 <style>
   body { margin:0; background:#526377; color:white; font:600 16px system-ui }
   canvas { display:block; width:100vw; height:100dvh }
@@ -16,8 +16,8 @@
 <main><nav aria-label="Select glass material">
   <button>Clear</button><button>Smoke</button><button>Red</button>
 </nav></main>
-<script src="photo.js"></script>
-<script src="liquid-glass.js"></script>
+<script src="assets/photo.js"></script>
+<script src="../src/liquid-glass.js"></script>
 <script>
 const canvas = document.querySelector('canvas');
 const glass = Vitrum.create(canvas);

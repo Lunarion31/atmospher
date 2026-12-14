@@ -143,7 +143,7 @@ A shared spring loop preserves velocity when a gesture interrupts a return. It s
 - Switches accept a click, drag or short flick. Pointer cancellation abandons the drag.
 - Range inputs retain native value handling. The 50 × 26 px thumb opens into a 90 × 46 px lens. Moving faster stretches it along the 12 px track. Set --lg-fill and --lg-rail to customize track colors. An optional output.lg-value linked by the input ID rolls changed digits individually. Set data-suffix on the output for a unit. During slider input the HTML backdrop updates live. Other glass controls reuse the previous texture until input pauses for 150 ms, then capture the new backdrop once.
 
-The moving tab uses the same WebGL smoke material as the Next sky button in [Atmosphere](dom.html). Its lens refracts the backdrop while the foreground labels magnify as whole words. Switches and sliders use SVG displacement filters and a separate rim positioned relative to the viewport. They require SVG filters and data images for the displacement map. Use the supplied horizontal control dimensions for thumb alignment.
+The moving tab uses the same WebGL smoke material as the Next sky button in [Atmosphere](examples/dom.html). Its lens refracts the backdrop while the foreground labels magnify as whole words. Switches and sliders use SVG displacement filters and a separate rim positioned relative to the viewport. They require SVG filters and data images for the displacement map. Use the supplied horizontal control dimensions for thumb alignment.
 
 For custom position or scale animations on a raw DOM adapter, pass the Web Animation to `scene.track(animation)` on the instance returned by `VitrumDOM.mount`. Use finite animations and check the system reduced-motion preference before starting them. Call `scene.redraw()` for a single geometry update without recapturing the backdrop.
 
@@ -203,7 +203,7 @@ The host owns interaction and accessible controls. The example overlays native b
 <details>
 <summary>Custom HTML backdrops and animation</summary>
 
-Open [dom.html](dom.html) for a working scene with native buttons, an image and changing text and gradients. The optional adapter takes a snapshot of the styled backdrop using SVG foreignObject. A single transparent canvas renders all the glass between that backdrop and your controls.
+Open [dom.html](examples/dom.html) for a working scene with native buttons, an image and changing text and gradients. The optional adapter takes a snapshot of the styled backdrop using SVG foreignObject. A single transparent canvas renders all the glass between that backdrop and your controls.
 
 ```html
 <style>
@@ -256,7 +256,16 @@ The equations follow [PBRT on refraction and Fresnel](https://www.pbr-book.org/4
 
 ## Development
 
-Open [library.html](library.html) locally from the source checkout for interactive demos and copyable examples. Use [Atmosphere](dom.html) to compare materials, [Skyroom](components.html) to try the controls together, and the [optics lab](index.html) to adjust the renderer. The [design reference](design/README.md) documents the visual baselines.
+Open [library.html](examples/library.html) locally from the source checkout for interactive demos and copyable examples. Use [Atmosphere](examples/dom.html) to compare materials, [Skyroom](examples/components.html) to try the controls together, and the [optics lab](examples/index.html) to adjust the renderer. The [design reference](design/README.md) documents the visual baselines.
+
+| Folder | Contents |
+| --- | --- |
+| [src](src/) | WebGL renderer, DOM and React adapters, styles, and type declarations |
+| [examples](examples/) | Gallery, starter, optics demos, and their assets |
+| [design](design/) | Material guidelines and visual baselines |
+| [tests](tests/) | Unit, browser, and visual regression tests |
+| [scripts](scripts/) | Release tooling |
+| [dist](dist/) | Versioned downloads and checksums |
 
 Use Node.js 20 or later, npm, Chrome, and `zip`.
 

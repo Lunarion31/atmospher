@@ -26,7 +26,7 @@ const path = require('node:path');
         return upload.call(this, location, values, ...rest);
       };
     });
-    await page.goto(pathToFileURL(path.resolve(__dirname,'components.html')).href);
+    await page.goto(pathToFileURL(path.resolve(__dirname,'../examples','components.html')).href);
     await page.waitForSelector('[data-glass-ready]');
     const snap = async name => {
       if (process.env.SNAP) await page.screenshot({path:path.join(process.env.SNAP,name+'.png'),fullPage:true});

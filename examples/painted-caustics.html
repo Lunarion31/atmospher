@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vitrum Lab</title>
-<link rel="icon" href="vitrum.svg" type="image/svg+xml">
+<title>Liquid Glass Lab</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #ccc; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
   #gl { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -39,36 +38,227 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="panel" class="min"><h1 id="ptitle">Glass <span>±</span></h1><div class="body" id="pbody"></div></div>
-<img id="ref" src="reference.png" hidden style="position:fixed;left:14px;bottom:14px;width:340px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none">
+<img id="ref" src="assets/reference.png" hidden style="position:fixed;left:14px;bottom:14px;width:340px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none">
 <div id="err">This needs WebGL2.</div>
 
-<script src="photo.js"></script>
-<script src="liquid-glass.js"></script>
+<script src="assets/photo.js"></script>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+// Physically simulated glass. Each piece is a slab with a flat top, a rounded edge and a flat
+// bottom, floating a little above the page. For every pixel a ray from the eye enters the top,
+// bends, crosses the glass, bends again leaving the bottom (or reflects back inside if it's too
+// steep), and lands on the page. Reflection follows Fresnel's law against a simple studio
+// environment. Nothing here is painted on: every highlight and dark band comes from the optics.
+precision highp float;
+uniform sampler2D uBg;
+uniform vec2 uRes;
+uniform int uCount;
+uniform vec4 uBox[8];    // center xy, half size xy (device px)
+uniform vec2 uShp[8];    // corner radius, superellipse exponent
+uniform vec4 uTintC[8];  // coloured glass: rgb, strength
+uniform vec4 uOpt[8];    // per piece: × thickness, × edge rounding, × height above page
+uniform float uDpr, uMerge;
+uniform float uIor, uThick, uRound, uGap, uDisp, uFrost, uRefl, uKey, uKeySize, uFill, uAbsorb, uShadow, uCaustic, uSunLen;
+uniform vec2 uLight;      // fixed sun direction (when uSunMode == 0)
+uniform vec2 uSunPos;     // where the sun is, device px (otherwise)
+uniform int uSunMode;
+uniform int uDebug;
+out vec4 o;
+
+// Direction toward the sun from q, in the page's plane.
+vec2 sunDir(vec2 q) {
+  if (uSunMode == 0) return uLight;
+  vec2 d = uSunPos - q;
+  float m = length(d);
+  return m > 1.0 ? d / m : vec2(0.0, -1.0);
+}
+
+float sdBox(vec2 p, vec2 b, float r, float n) {
+  r = min(r, min(b.x, b.y));
+  vec2 q = abs(p) - b + r;
+  vec2 m = max(q, 0.0);
+  float len = pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
+  return len + min(max(q.x, q.y), 0.0) - r;
+}
+float sdI(vec2 p, int i) { return sdBox(p - uBox[i].xy, uBox[i].zw, uShp[i].x, uShp[i].y); }
+float smin(float a, float b, float k) {
+  if (k <= 0.0) return min(a, b);
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+float scene(vec2 p) {
+  float d = 1e5;
+  for (int i = 0; i < 8; i++) { if (i >= uCount) break; d = smin(d, sdI(p, i), uMerge); }
+  return d;
+}
+vec4 gOpt = vec4(1.0);   // the per-piece optics of the last props() call
+void props(vec2 p, out vec2 hf, out vec4 tint) {
+  float dmin = 1e5;
+  for (int i = 0; i < 8; i++) { if (i >= uCount) break; dmin = min(dmin, sdI(p, i)); }
+  float ws = 0.0; hf = vec2(0.0); tint = vec4(0.0);
+  vec4 opt = vec4(0.0);
+  for (int i = 0; i < 8; i++) {
+    if (i >= uCount) break;
+    float w = exp(-(sdI(p, i) - dmin) / (uMerge * 0.3 + 1.0));
+    ws += w; hf += w * uBox[i].zw; tint += w * uTintC[i]; opt += w * uOpt[i];
+  }
+  hf /= ws; tint /= ws; gOpt = opt / ws;
+}
+vec3 tap(vec2 px, float lod) { return textureLod(uBg, px / uRes, lod).rgb; }
+vec3 soft(vec2 px, float lod) {
+  if (lod < 0.05) return tap(px, 0.0);
+  vec3 c = tap(px, lod) * 2.0;
+  float r = exp2(lod) * 0.9;
+  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.39; c += tap(px + vec2(cos(a), sin(a)) * r, lod); }
+  return c / 10.0;
+}
+// Studio environment seen in reflections: the blurred surroundings, one soft key light and a
+// weaker fill opposite it. R points away from the glass (z up, toward the viewer).
+vec3 env(vec3 R, vec2 p) {
+  vec3 amb = soft(p + R.xy * 220.0 * uDpr, 5.0);
+  vec2 sd = sunDir(p);
+  vec3 L = normalize(vec3(sd * 0.75, 0.66));
+  float k = smoothstep(cos(radians(uKeySize)), cos(radians(uKeySize * 0.3)), dot(R, L));
+  vec3 F = normalize(vec3(-sd * 0.75, 0.66));
+  float f = smoothstep(cos(radians(uKeySize * 1.8)), cos(radians(uKeySize * 0.4)), dot(R, F));
+  return amb + vec3(1.0, 0.96, 0.88) * k * uKey + vec3(0.92, 0.96, 1.0) * f * uFill;
+}
+// Sunlight reaching the page at q. The glass that shades q lies toward the sun. Its steep
+// outer edge bends light away (a crisp shadow); the inner part of the curve focuses it into a
+// bright ring (the caustic). Light through coloured glass comes out coloured.
+vec3 sunlight(vec2 q) {
+  vec2 sd = sunDir(q);
+  // Nearer the sun it's higher overhead, so shadows are shorter.
+  float reach = uSunMode == 0 ? 1.0 : clamp(length(uSunPos - q) / (500.0 * uDpr), 0.35, 1.6);
+  vec2 sp = q + sd * uSunLen * uDpr * reach;
+  float d = scene(sp);
+  if (d > 3.0 * uDpr) return vec3(1.0);
+  vec2 hf; vec4 tint;
+  props(sp, hf, tint);
+  float b = min(uRound * gOpt.y * uDpr, min(hf.x, hf.y));
+  float inside = 1.0 - smoothstep(-1.5 * uDpr, 1.5 * uDpr, d);
+  float s = clamp(max(-d, 0.0) / b, 0.0, 1.0);
+  float dark = inside * (1.0 - smoothstep(0.12, 0.6, s));
+  float ring = inside * exp(-pow((s - 0.7) / 0.2, 2.0));
+  vec3 through = mix(vec3(1.0), tint.rgb, tint.a * 0.5);
+  vec3 L = mix(vec3(1.0), through, inside);
+  L *= 1.0 - uShadow * dark;
+  // The light that gets focused is the light of the picture where it passes through the glass:
+  // bright cloud makes a strong warm band, blue sky a faint cool one, dark trees almost none.
+  vec3 src = soft(sp + sd * 30.0 * uDpr, 4.0);
+  L += through * src * src * uCaustic * ring;
+  return L;
+}
+
+// Highlight roll-off: values below 0.75 pass unchanged; above, they ease toward white
+// instead of clipping flat.
+vec3 rolloff(vec3 c) {
+  vec3 k = 0.75 + 0.25 * (1.0 - exp(-max(c - 0.75, 0.0) / 0.25));
+  return mix(c, k, step(0.75, c));
+}
+
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  float dpx = scene(p);
+  vec3 back = tap(p, 0.0);
+
+  // Soft shadow on the page, offset by how high the glass floats.
+  float ds = scene(p - vec2(0.0, (3.0 + 0.4 * uGap) * uDpr));
+  float gap = uGap * uDpr;
+  float sh = uShadow * (1.0 - smoothstep(-6.0 * uDpr, (14.0 + uGap) * uDpr, ds)) * smoothstep(-2.0 * uDpr, 2.0 * uDpr, dpx);
+  vec3 outside = back * sunlight(p) * (1.0 - sh * 0.25);
+  float aa = 0.75 * uDpr;
+  float mask = 1.0 - smoothstep(-aa, aa, dpx);
+  outside = rolloff(outside);
+  if (mask <= 0.0) { o = vec4(outside, 1.0); return; }
+
+  vec2 hf; vec4 tint;
+  props(p, hf, tint);
+  vec4 opt = gOpt;
+  gap = uGap * opt.z * uDpr;
+  vec2 g = vec2(scene(p + vec2(1.0, 0.0)) - scene(p - vec2(1.0, 0.0)), scene(p + vec2(0.0, 1.0)) - scene(p - vec2(0.0, 1.0)));
+  g = length(g) > 1e-5 ? normalize(g) : vec2(0.0);
+
+  // Top surface: flat, with a rounded (quarter-circle) edge b wide, T high.
+  float x = max(-dpx, 0.0);
+  float T = uThick * opt.x * uDpr;
+  float b = min(uRound * opt.y * uDpr, min(hf.x, hf.y));
+  float sN = clamp(x / b, 0.0, 1.0), u = 1.0 - sN;
+  float q = sqrt(max(1.0 - u * u, 1e-4));
+  float h = T * q;
+  float slope = sN >= 1.0 ? 0.0 : min(T * u / (b * q), 30.0);
+  vec3 N = normalize(vec3(g * slope, 1.0));
+  if (uDebug == 1) { o = vec4(N * 0.5 + 0.5, 1.0); return; }
+
+  // Trace each colour with its own index of refraction (dispersion).
+  vec3 I = vec3(0.0, 0.0, -1.0);
+  vec3 col;
+  float tir = 0.0;
+  for (int c = 0; c < 3; c++) {
+    float ior = uIor + (float(c) - 1.0) * uDisp;
+    vec3 R1 = refract(I, N, 1.0 / ior);
+    float t = h / max(-R1.z, 1e-3);           // distance inside the glass
+    vec2 p1 = p + R1.xy * t;
+    vec3 R2 = refract(R1, vec3(0.0, 0.0, 1.0), ior);
+    vec3 s;
+    if (dot(R2, R2) < 1e-6) {
+      // Too steep to leave the bottom: it reflects back up (total internal reflection) and
+      // what you see is the environment, dimmed by the trip through the glass.
+      // It bounces around inside the rounded edge and comes back out mirrored: the strip of page
+      // under the edge, flipped across it (what macOS shows along its panels' edges).
+      vec3 Rr = reflect(R1, vec3(0.0, 0.0, 1.0));
+      vec2 mirrored = p - g * (b - 2.0 * x);
+      s = mix(soft(mirrored, 0.6) * sunlight(mirrored), env(normalize(vec3(Rr.xy, abs(Rr.z))), p1), 0.25) * 0.9;
+      tir += 1.0 / 3.0;
+    } else {
+      vec2 p2 = p1 + R2.xy / max(-R2.z, 0.05) * gap;
+      s = soft(p2, uFrost) * sunlight(p2);
+    }
+    s *= exp(-uAbsorb * t / uDpr);            // a whisper of absorption by thickness
+    col[c] = s[c];
+  }
+  if (uDebug == 2) { o = vec4(vec3(tir), 1.0); return; }
+
+  // Coloured glass: absorbs the other colours, so it's tinted by what passes through.
+  col = mix(col, col * tint.rgb * 1.15 + tint.rgb * 0.12, tint.a);
+
+  // Fresnel reflection (Schlick): ~4% straight on, rising to nearly all at grazing angles.
+  float F0 = pow((uIor - 1.0) / (uIor + 1.0), 2.0);
+  float F = F0 + (1.0 - F0) * pow(1.0 - clamp(N.z, 0.0, 1.0), 5.0);
+  col = mix(col, env(reflect(I, N), p), clamp(F * uRefl, 0.0, 1.0));
+
+  o = vec4(mix(outside, rolloff(col), mask), 1.0);
+}
+</script>
+
 <script>
 const cv = document.getElementById('gl');
-let renderer;
-try { renderer = Vitrum.create(cv); }
-catch (error) { document.getElementById('err').style.display = 'grid'; throw error; }
-const { parameters: SPEC, materials } = Vitrum;
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false });
+if (!gl) { document.getElementById('err').style.display = 'grid'; throw new Error('no webgl2'); }
+
+// ---------- parameters ----------
+// Physical settings. Lengths are CSS px.
+const SPEC = [
+  ['ior', 'Index of refraction', 1, 2.4, 0.01, 1.5],
+  ['thick', 'Thickness', 2, 80, 1, 22],
+  ['round', 'Edge rounding', 2, 80, 1, 30],
+  ['gap', 'Height above page', 0, 80, 1, 14],
+  ['disp', 'Dispersion', 0, 0.06, 0.001, 0.012],
+  ['frost', 'Frost', 0, 5, 0.05, 0],
+  ['refl', 'Reflection (×)', 0, 2, 0.01, 1],
+  ['key', 'Sun (highlight)', 0, 4, 0.01, 1.3],
+  ['keySize', 'Sun size (°)', 3, 60, 1, 12],
+  ['fill', 'Sky fill', 0, 2, 0.01, 0.3],
+  ['absorb', 'Absorption', 0, 0.03, 0.0005, 0.004],
+  ['shadow', 'Edge shadow', 0, 1, 0.01, 0.22],
+  ['caustic', 'Caustic (focused light)', 0, 2, 0.01, 0.75],
+  ['sunLen', 'Sun angle (shadow reach)', 0, 80, 1, 22],
+  ['merge', 'Liquid merge', 0, 80, 1, 0],
+];
 const P = {}; SPEC.forEach(s => P[s[0]] = s[5]);
-let sunMode = 'bright', sunPos = [0, 0], sunTarget = [0, 0], debug = 0, backdrop = 'photo';
+let sunMode = 'bright', sunPos = [0, 0], sunTarget = [0, 0], followLight = false, debug = 0, backdrop = 'photo';
 
 const body = document.getElementById('pbody');
 const inputs = {};
-const optics = document.createElement('div');
-optics.innerHTML = `<select id="model" aria-label="Optics"><option>Signature</option><option>Physical</option></select>
-<label>Abbe number <output>60</output><input id="abbe" type="range" min="10" max="100" value="60"></label>`;
-body.appendChild(optics);
-function setModel(){
-  const physical = optics.querySelector('select').value === 'Physical';
-  const abbe = optics.querySelector('input');
-  abbe.disabled = !physical;
-  optics.querySelector('output').value = abbe.value;
-  if (physical) P.abbe = +abbe.value;
-  else delete P.abbe;
-  inputs.disp.inp.disabled = inputs.refl.inp.disabled = physical;
-}
-optics.oninput = setModel;
 SPEC.forEach(([k, label, min, max, step]) => {
   const l = document.createElement('label');
   l.innerHTML = `<span>${label}</span><output></output><input type="range" min="${min}" max="${max}" step="${step}">`;
@@ -79,7 +269,7 @@ SPEC.forEach(([k, label, min, max, step]) => {
 });
 function fmt(k) { return (+P[k]).toFixed(inputs[k].step < 1 ? 2 : 0); }
 function syncInputs() { for (const k in inputs) { inputs[k].inp.value = P[k]; inputs[k].out.textContent = fmt(k); } }
-syncInputs(); setModel();
+syncInputs();
 const row = document.createElement('div'); row.className = 'row';
 row.innerHTML = `<select id="bgSel"><option value="photo">Backdrop: clouds photo</option><option value="lines">Backdrop: line art</option><option value="grid">Backdrop: dark grid (like the docs)</option><option value="color">Backdrop: colourful</option></select>
 <select id="sunSel"><option value="bright">Sun: brightest spot in the picture</option><option value="pointer">Sun: at the pointer</option><option value="fixed">Sun: fixed, top left</option></select>
@@ -93,7 +283,7 @@ document.getElementById('bgSel').onchange = e => { backdrop = e.target.value; se
 document.getElementById('sunSel').onchange = e => { sunMode = e.target.value; };
 document.getElementById('dbg').onchange = e => debug = +e.target.value;
 document.getElementById('refBtn').onclick = e => { const r = document.getElementById('ref'); r.hidden = !r.hidden; e.target.textContent = r.hidden ? 'Show reference' : 'Hide reference'; };
-document.getElementById('defBtn').onclick = () => { SPEC.forEach(s => P[s[0]] = s[5]); optics.querySelector('select').selectedIndex=0; optics.querySelector('input').value=60; setModel(); syncInputs(); };
+document.getElementById('defBtn').onclick = () => { SPEC.forEach(s => P[s[0]] = s[5]); syncInputs(); };
 document.getElementById('resetBtn').onclick = () => layout(true);
 document.getElementById('ptitle').onclick = () => document.getElementById('panel').classList.toggle('min');
 
@@ -105,7 +295,7 @@ const PAGE_H = 2600;
 // The photo backdrop: covers the window, and scrolls if it's taller than it.
 const photo = new Image();
 photo.onload = () => { bgDirty = true; setScroll(scroll); };
-photo.src = window.PHOTO || 'clouds.jpg';
+photo.src = window.PHOTO || 'assets/clouds.jpg';
 function photoSize() {
   if (!photo.naturalWidth) return [W, Hh];
   const k = Math.max(W / photo.naturalWidth, Hh / photo.naturalHeight) * 1.15;
@@ -184,7 +374,7 @@ function drawColor() {
   bx.fillStyle = g; bx.fillRect(0, 0, W, PAGE_H);
   bx.fillStyle = '#fff'; bx.textAlign = 'center';
   bx.font = `800 ${Math.min(150, W / 7)}px -apple-system, system-ui, sans-serif`;
-  for (let y = 200; y < PAGE_H; y += 400) bx.fillText('Vitrum', W / 2, y);
+  for (let y = 200; y < PAGE_H; y += 400) bx.fillText('Liquid Glass', W / 2, y);
   bx.save(); bx.beginPath(); bx.rect(0, 380, W, 160); bx.clip();
   for (let x = -300; x < W + 300; x += 30) { bx.fillStyle = (x / 30) % 2 ? '#111' : '#f2f2f2'; bx.fillRect(x, 380, 15, 160); }
   bx.restore();
@@ -213,6 +403,26 @@ function drawPage() {
   backdrop === 'photo' ? drawPhoto() : backdrop === 'lines' ? drawLines() : backdrop === 'grid' ? drawGrid() : drawColor();
 }
 
+// ---------- GL ----------
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+gl.bindVertexArray(gl.createVertexArray());
+const U = {};
+['uBg', 'uRes', 'uCount', 'uBox', 'uShp', 'uTintC', 'uOpt', 'uDpr', 'uMerge', 'uIor', 'uThick', 'uRound', 'uGap', 'uDisp', 'uFrost', 'uRefl', 'uKey', 'uKeySize', 'uFill', 'uAbsorb', 'uShadow', 'uCaustic', 'uSunLen', 'uLight', 'uSunPos', 'uSunMode', 'uDebug'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.uniform1i(U.uBg, 0);
+
 // ---------- buttons ----------
 const I = {
   speaker: '<path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
@@ -225,13 +435,13 @@ const I = {
 const D = 96;
 const shapes = [
   ['speaker', 'Speaker', -1, 0], ['video', 'Video', 0, 0], ['mic', 'Mute', 1, 0],
-  ['more', 'More', -1, 1], ['end', 'End', 0, 1, materials.red], ['keypad', 'Keypad', 1, 1],
-].map(([ic, label, gx, gy, material]) => {
-  const el = document.createElement('div'); el.className = material ? 'ov on-tint' : 'ov';
+  ['more', 'More', -1, 1], ['end', 'End', 0, 1, [1, 0.25, 0.22, 0.9]], ['keypad', 'Keypad', 1, 1],
+].map(([ic, label, gx, gy, tint]) => {
+  const el = document.createElement('div'); el.className = tint ? 'ov on-tint' : 'ov';
   el.style.width = el.style.height = D + 'px';
   el.innerHTML = `<svg viewBox="0 0 24 24">${I[ic]}</svg><div class="lbl">${label}</div>`;
   document.body.insertBefore(el, document.getElementById('panel'));
-  return { el, gx, gy, w: D, h: D, r: D / 2, n: 2, material, x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, ps: 1, pv: 0, pt: 1, sx: 1, sy: 1 };
+  return { el, gx, gy, w: D, h: D, r: D / 2, n: 2, tint: tint || [1, 1, 1, 0], x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, ps: 1, pv: 0, pt: 1, sx: 1, sy: 1 };
 });
 // A Control Center-style panel: wide, smoky (dark-tinted) glass with a slider.
 {
@@ -240,16 +450,16 @@ const shapes = [
   el.style.width = w + 'px'; el.style.height = h + 'px';
   el.innerHTML = `<div class="cc-title">Display</div><div class="cc-row">${'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>'}<div class="cc-track"><div class="cc-fill"></div><div class="cc-knob"></div></div>${'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'}</div>`;
   document.body.insertBefore(el, document.getElementById('panel'));
-  shapes.unshift({ el, box: true, gx: 0, gy: -1, w, h, r: 34, n: 2.4, material: materials.smoke, x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, ps: 1, pv: 0, pt: 1, sx: 1, sy: 1 });
+  shapes.unshift({ el, box: true, gx: 0, gy: -1, w, h, r: 34, n: 2.4, tint: [0.32, 0.32, 0.35, 0.55], opt: [2.0, 0.8, 3.0, 0], x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, ps: 1, pv: 0, pt: 1, sx: 1, sy: 1 });
 }
 function layout(snap) {
   const sx = Math.min(160, (W - 40) / 3), sy = 170;
   shapes.forEach(s => { s.tx = W / 2 + s.gx * sx; s.ty = Hh / 2 - 60 + s.gy * sy; if (snap) { s.x = s.tx; s.y = s.ty; s.vx = s.vy = 0; } });
 }
 function resize() {
-  dpr = Vitrum.pixelRatio(innerWidth, innerHeight);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; Hh = innerHeight;
-  bgc.width = Math.round(W * dpr); bgc.height = Math.round(Hh * dpr);
+  cv.width = bgc.width = Math.round(W * dpr); cv.height = bgc.height = Math.round(Hh * dpr);
   scroll = Math.max(0, Math.min(scroll, pageH() - Hh));
   layout(true); bgDirty = true;
 }
@@ -257,6 +467,7 @@ addEventListener('resize', resize);
 
 // ---------- input ----------
 let drag = null, grab = [0, 0], pointer = [0, 0], lastPan = null;
+const light = [-0.6, -0.8];
 function hit(x, y) { for (let i = shapes.length - 1; i >= 0; i--) { const s = shapes[i]; if (s.box ? Math.abs(x - s.x) < s.w / 2 && Math.abs(y - s.y) < s.h / 2 : Math.hypot(x - s.x, y - s.y) < s.r) return s; } return null; }
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId);
@@ -300,22 +511,36 @@ function step(dt) {
     }
   }
   if (drag) { drag.tx = drag.x; drag.ty = drag.y; }
+  let lx = -0.6, ly = -0.8;
   const want = sunMode === 'pointer' ? pointer : sunTarget;
   sunPos[0] += (want[0] - sunPos[0]) * 0.15; sunPos[1] += (want[1] - sunPos[1]) * 0.15;
+  light[0] += (lx - light[0]) * 0.12; light[1] += (ly - light[1]) * 0.12;
+  const m = Math.hypot(light[0], light[1]) || 1; light[0] /= m; light[1] /= m;
 }
 
+const boxArr = new Float32Array(32), shpArr = new Float32Array(16), tintArr = new Float32Array(32), optArr = new Float32Array(32);
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
   const n = Math.ceil(dt / (1 / 240)); for (let i = 0; i < n; i++) step(dt / n);
-  const background = bgDirty ? bgc : null;
-  if (bgDirty) { drawPage(); findBrightest(); bgDirty = false; }
+  if (bgDirty) { drawPage(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bgc); gl.generateMipmap(gl.TEXTURE_2D); findBrightest(); bgDirty = false; }
   shapes.forEach((s, i) => {
+    boxArr.set([s.x * dpr, s.y * dpr, s.w / 2 * s.sx * dpr, s.h / 2 * s.sy * dpr], i * 4);
+    shpArr.set([s.r * Math.min(s.sx, s.sy) * dpr, s.n], i * 2);
+    tintArr.set(s.tint, i * 4);
+    optArr.set(s.opt || [1, 1, 1, 0], i * 4);
     s.el.style.transform = `translate(${s.x - s.w / 2}px, ${s.y - s.h / 2}px) scale(${s.sx}, ${s.sy})`;
   });
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.uniform2f(U.uRes, cv.width, cv.height);
+  gl.uniform1i(U.uCount, shapes.length);
+  gl.uniform4fv(U.uBox, boxArr); gl.uniform2fv(U.uShp, shpArr); gl.uniform4fv(U.uTintC, tintArr); gl.uniform4fv(U.uOpt, optArr);
+  gl.uniform1f(U.uDpr, dpr); gl.uniform1f(U.uMerge, P.merge * dpr);
+  for (const [u, k] of [['uIor', 'ior'], ['uThick', 'thick'], ['uRound', 'round'], ['uGap', 'gap'], ['uDisp', 'disp'], ['uFrost', 'frost'], ['uRefl', 'refl'], ['uKey', 'key'], ['uKeySize', 'keySize'], ['uFill', 'fill'], ['uAbsorb', 'absorb'], ['uShadow', 'shadow'], ['uCaustic', 'caustic'], ['uSunLen', 'sunLen']]) gl.uniform1f(U[u], P[k]);
   document.body.classList.toggle('dark', backdrop !== 'lines');
-  renderer.render({ background, shapes, settings: P, dpr, debug,
-    sunPos: sunMode === 'fixed' ? null : sunPos });
+  gl.uniform2f(U.uLight, light[0], light[1]); gl.uniform1i(U.uDebug, debug);
+  gl.uniform2f(U.uSunPos, sunPos[0] * dpr, sunPos[1] * dpr); gl.uniform1i(U.uSunMode, sunMode === 'fixed' ? 0 : 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
   requestAnimationFrame(frame);
 }
 resize();

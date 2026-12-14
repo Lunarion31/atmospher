@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { materials, defaults, parameters } = require('.');
+const { materials, defaults, parameters } = require('..');
 
 test('approved End material stays fixed', () => {
   assert.deepEqual(materials.red, {
@@ -28,7 +28,7 @@ test('Atmosphere Smoke stays fixed and its color variants share the same optics'
 });
 
 test('browser zoom increases resolution within the drawing budget', () => {
-  const { pixelRatio } = require('.');
+  const { pixelRatio } = require('..');
   assert.equal(pixelRatio(900,700,1),1);
   assert.equal(pixelRatio(900,700,3),3);
   assert.equal(pixelRatio(390,760,5),4);
@@ -37,7 +37,7 @@ test('browser zoom increases resolution within the drawing budget', () => {
 });
 
 test('Cauchy fit preserves nd and the specified Abbe number', () => {
-  const { dispersionIndices } = require('.');
+  const { dispersionIndices } = require('..');
   for (const V of [20, 60, 90]) {
     const [c,d,f] = dispersionIndices(1.5,V);
     assert.ok(c < d && d < f);

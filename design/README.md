@@ -1,6 +1,6 @@
 # Vitrum design reference
 
-Approved December 14, 2026. Use [Atmosphere](../dom.html) on Daylight as the visual benchmark. The references below include the approved anti-aliasing pass.
+Approved December 14, 2026. Use [Atmosphere](../examples/dom.html) on Daylight as the visual benchmark. The references below include the approved anti-aliasing pass.
 
 ## Smoke is the default
 

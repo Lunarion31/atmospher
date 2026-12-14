@@ -84,7 +84,7 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
     toast:`<div class="lg-notice">
   <button type="button" class="lg-button" data-toast="notice" data-glass="${material}">Show notification</button>
   <div class="lg-toast lg-notification" id="notice" data-glass="${material}" hidden>
-    <span class="lg-avatar"><img src="clouds.jpg" alt=""><img src="vitrum.svg" alt=""></span>
+    <span class="lg-avatar"><img src="assets/clouds.jpg" alt=""><img src="assets/vitrum.svg" alt=""></span>
     <span class="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>
     <time data-toast-time></time>
     <button type="button" data-dismiss aria-label="Dismiss">×</button>
@@ -102,7 +102,7 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
     badge:['GlassBadge','material="'+material+'">Live</GlassBadge>'],
     dropdown:['GlassDropdown',popupProps],menu:['GlassMenu',popupProps],
     card:['GlassCard',''],
-    toast:['GlassToast','id="notice" material="'+material+'" className="lg-notification">\n          <span className="lg-avatar"><img src="clouds.jpg" alt="" /><img src="vitrum.svg" alt="" /></span>\n          <span className="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>\n          <time data-toast-time="" />\n        </GlassToast>'],
+    toast:['GlassToast','id="notice" material="'+material+'" className="lg-notification">\n          <span className="lg-avatar"><img src="assets/clouds.jpg" alt="" /><img src="assets/vitrum.svg" alt="" /></span>\n          <span className="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>\n          <time data-toast-time="" />\n        </GlassToast>'],
     button:['GlassButton','material="'+material+'">Next sky</GlassButton>'],
     'icon-button':['GlassIconButton','material="'+material+'" aria-label="Favorite">'+icon('heart')+'</GlassIconButton>'],
     slider:['GlassSlider','aria-label="Brightness" defaultValue={65} showValue suffix="%" />'],
@@ -239,7 +239,7 @@ function render(){
   const full=['overview','materials','optics'].includes(page);
   const preview=$('#preview');
   if(page==='installation'){
-    preview.innerHTML='<div class="codebox"><pre>npm install ./vitrum-0.4.0.tgz</pre></div><p><a href="dist/vitrum-0.4.0.tgz" download>Download the package</a> and put it in the root of your project before running this command. The HTML version needs no package manager.</p>';
+    preview.innerHTML='<div class="codebox"><pre>npm install ./vitrum-0.4.0.tgz</pre></div><p><a href="../dist/vitrum-0.4.0.tgz" download>Download the package</a> and put it in the root of your project before running this command. The HTML version needs no package manager.</p>';
   }else{
     const demo=full?`<button class="lg-button lg-icon" aria-label="Previous sky" id="previous">${icon('prev')}</button>
       <button class="lg-button" id="next">Next sky</button>

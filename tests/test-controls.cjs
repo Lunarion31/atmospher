@@ -10,7 +10,7 @@ const path=require('node:path');
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  p.on('console',m=>{if(m.type()==='warning')errors.push(m.text())});
- await p.goto(pathToFileURL(path.resolve(__dirname,'library.html')).href);
+ await p.goto(pathToFileURL(path.resolve(__dirname,'../examples','library.html')).href);
  const press=k=>p.keyboard.press(k);
  const show=async name=>{
    await p.locator('nav a[href="#'+name+'"]').click();

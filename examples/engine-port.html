@@ -31,10 +31,10 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="panel" class="min"><h1 id="ptitle">Glass <span>±</span></h1><div class="body" id="pbody"></div></div>
-<img id="ref" src="reference.png" hidden style="position:fixed;left:14px;bottom:14px;width:340px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none">
+<img id="ref" src="assets/reference.png" hidden style="position:fixed;left:14px;bottom:14px;width:340px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none">
 <div id="err">This needs WebGL2.</div>
 
-<script src="photo.js"></script>
+<script src="assets/photo.js"></script>
 <script id="fs" type="x-shader/x-fragment">#version 300 es
 // A port of the default clear-glass look of bilalgursen/liquid-glass (MIT,
 // src/components/liquid-glass/engine.ts). Lengths are in its design units: the glass is
@@ -263,7 +263,7 @@ const PAGE_H = 2600;
 // The photo backdrop: covers the window, and scrolls if it's taller than it.
 const photo = new Image();
 photo.onload = () => { bgDirty = true; setScroll(scroll); };
-photo.src = window.PHOTO || 'clouds.jpg';
+photo.src = window.PHOTO || 'assets/clouds.jpg';
 function photoSize() {
   if (!photo.naturalWidth) return [W, Hh];
   const k = Math.max(W / photo.naturalWidth, Hh / photo.naturalHeight) * 1.15;

@@ -9,13 +9,13 @@ const { pathToFileURL } = require('node:url');
   const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
   try {
     const page = await browser.newPage({viewport:{width:900,height:700},deviceScaleFactor:2});
-    await page.goto(pathToFileURL(path.join(__dirname,'dom.html')).href);
+    await page.goto(pathToFileURL(path.join(__dirname,'../examples','dom.html')).href);
     await page.waitForSelector('[data-glass-ready]', { timeout:6000 });
     for (const variant of ['smoke','clear','ice','amber']) {
       await page.check('[value="' + variant + '"]');
       await page.waitForTimeout(500);
       const actual = await page.screenshot({clip:{x:291,y:327,width:318,height:94}});
-      const file = path.join(__dirname,'design',variant+'.png');
+      const file = path.join(__dirname,'../design',variant+'.png');
       if (process.argv.includes('--capture-missing') && !fs.existsSync(file)) {
         fs.writeFileSync(file, actual, {flag:'wx'});
       }
