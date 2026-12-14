@@ -6,7 +6,7 @@ export interface Material {
   readonly rounding:number;
   readonly gap:number;
 }
-export type Settings = Record<'ior'|'thick'|'round'|'profile'|'gap'|'disp'|'frost'|'refl'|'key'|'keySize'|'absorb'|'sun'|'shadows'|'sunSize'|'sunH'|'merge', number>;
+export type Settings = Record<'ior'|'thick'|'round'|'profile'|'gap'|'disp'|'frost'|'refl'|'key'|'keySize'|'absorb'|'sun'|'shadows'|'sunSize'|'sunH'|'merge'|'spectrum'|'edge'|'bounces', number>;
 export type OpticalSettings = Partial<Settings> & { abbe?: number };
 export function dispersionIndices(nd:number,abbe:number):[number,number,number];
 export interface Shape {
@@ -17,7 +17,15 @@ export interface RenderOptions {
   background?:TexImageSource; shapes?:Shape[]; settings?:OpticalSettings;
   sunPos?:[number,number] | null; debug?:0|1|2|3; dpr?:number;
 }
-export interface MountOptions { settings?:OpticalSettings; onError?:(error:unknown)=>void }
+export interface BackdropRequest { backdrop:HTMLElement; scene:HTMLElement; width:number; height:number; dpr:number }
+export type BackdropRead = (request:BackdropRequest) => TexImageSource | Promise<TexImageSource>;
+/** Supplies backdrop pixels. A live source is read on every draw, others only after the backdrop changes. */
+export interface BackdropSource { live?:boolean; read:BackdropRead }
+export interface MountOptions {
+  settings?:OpticalSettings; onError?:(error:unknown)=>void;
+  /** Defaults to a snapshot of the backdrop, or its pixels for a <canvas data-backdrop>. */
+  source?:BackdropSource | BackdropRead;
+}
 export const materials:Readonly<Record<MaterialName,Material>>;
 export const defaults:Readonly<Settings>;
 export const parameters:readonly (readonly [keyof Settings,string,number,number,number,number])[];

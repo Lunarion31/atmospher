@@ -20,6 +20,9 @@ const SPEC = [
   ['sunSize', 'Sun softness (haze)', 0, 1, 0.01, 1],
   ['sunH', 'Sun height above page', 100, 3000, 10, 1600],
   ['merge', 'Liquid merge', 0, 80, 1, 0],
+  ['spectrum', 'Spectral samples (0 = red, green, blue)', 0, 12, 1, 0],
+  ['edge', 'Past the picture edge (0 = stretch · 1 = mirror)', 0, 1, 1, 0],
+  ['bounces', 'Bounces inside the glass (above 5: trapped light leaks out instead of going black)', 5, 16, 1, 5],
 ];
 
 const parameters = Object.freeze(SPEC.map(Object.freeze));
@@ -49,6 +52,24 @@ function normalize(s) {
 
 // Two-term Cauchy fit anchored at the helium d line, using the C-F spread
 // from Vd. These three samples approximate RGB, not a measured spectrum.
+// Wavelengths spread evenly from red (-1) to blue (+1), each with smooth red, green and blue
+// response curves. Each channel's weights add up to one, so white light stays white.
+const spectrumCache = new Map();
+function spectrumWeights(n) {
+  if (spectrumCache.has(n)) return spectrumCache.get(n);
+  const out = new Float32Array(48), sum = [0, 0, 0];
+  const curve = (w, centre) => Math.exp(-(((w - centre) / 0.62) ** 2));
+  for (let k = 0; k < n; k++) {
+    const w = n === 1 ? 0 : -1 + 2 * k / (n - 1);
+    const rgb = [curve(w, -0.85), curve(w, 0), curve(w, 0.85)];
+    out.set([w, ...rgb], k * 4);
+    rgb.forEach((v, c) => sum[c] += v);
+  }
+  for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) out[k * 4 + 1 + c] /= sum[c];
+  spectrumCache.set(n, out);
+  return out;
+}
+
 function dispersionIndices(nd, abbe) {
   if (!Number.isFinite(nd) || nd < 1 || !Number.isFinite(abbe) || abbe < 1)
     throw new RangeError('Expected a refractive index and Abbe number of at least 1');
@@ -295,9 +316,16 @@ uniform float uShadows, uLmIn, uLmPx, uDisp, uFrost, uRefl, uKey, uKeySize, uSun
 uniform int uDebug;
 uniform bool uOverlay;
 uniform vec3 uIndices;
+// Spectral mode: per wavelength, its place across the spread (-1 red … +1 blue) and its RGB weight.
+uniform int uSpecN;
+uniform vec4 uSpec[12];
 out vec4 o;
 
-vec3 tap(vec2 px, float lod) { vec3 rgb = textureLod(uBg, px / uRes, lod).rgb; return uPhysical ? linearLight(rgb) : rgb; }
+uniform int uEdge, uBounces;
+// Rays that land past the edge of the picture: stretch its last row of pixels (0), or continue the
+// picture as its mirror image (1), so a rim near the edge keeps bending real detail instead of streaks.
+vec2 edgeUv(vec2 uv) { return uEdge == 1 ? 1.0 - abs(1.0 - mod(uv, 2.0)) : uv; }
+vec3 tap(vec2 px, float lod) { vec3 rgb = textureLod(uBg, edgeUv(px / uRes), lod).rgb; return uPhysical ? linearLight(rgb) : rgb; }
 vec3 soft(vec2 px, float lod) {
   if (lod < 0.05) return tap(px, 0.0);
   vec3 c = tap(px, lod) * 2.0;
@@ -347,7 +375,8 @@ vec3 inside(vec3 pos, vec3 dir, Glass G, float ior, float spread, inout float ti
   // share bounces around and leaves close by, looking much the same. So no Fresnel loss on the
   // way out (only absorption); dropping it darkened the grazing rim into a pencil outline.
   float len = 0.0, thr = 1.0;
-  for (int k = 0; k < 5; k++) {
+  for (int k = 0; k < 16; k++) {
+    if (k >= uBounces) break;
     if (dir.z < 0.0) {
       // Down to the flat bottom.
       float t = (pos.z - G.gap) / -dir.z;
@@ -392,7 +421,10 @@ vec3 inside(vec3 pos, vec3 dir, Glass G, float ior, float spread, inout float ti
       dir = reflect(dir, Nt);
     }
   }
-  if (uPhysical) return vec3(0.0); // Trapped after the bounce limit.
+  // Trapped after the bounce limit. At the classic limit Physical mode drops it (black). With more
+  // bounces allowed, what's still inside leaves through the nearest face towards the surroundings,
+  // dimmed by the glass it has crossed, as most real trapped light eventually does.
+  if (uPhysical) return uBounces > 5 ? env(normalize(vec3(dir.xy, abs(dir.z))), pos.xy) * transmission(G,len) : vec3(0.0);
   return env(normalize(vec3(dir.xy, abs(dir.z))), pos.xy) * thr;
 }
 
@@ -445,6 +477,22 @@ void main() {
       float d = scene(q);
       origin = vec3(q, G.gap + topH(d, G));
       normal = topN(q, d, G);
+    }
+    if (uSpecN > 0) {
+      // Trace several wavelengths across the spread and blend them into RGB, so a strongly bent
+      // rim fans out into a smooth fringe instead of three separate red, green and blue copies.
+      for (int k = 0; k < 12; k++) {
+        if (k >= uSpecN) break;
+        float w = uSpec[k].x;
+        float ior = uPhysical ? (w < 0.0 ? mix(uIndices[1], uIndices[0], -w) : mix(uIndices[1], uIndices[2], w))
+                              : uIor + w * uDisp;
+        float t = 0.0; vec2 lc;
+        vec3 transmitted = inside(origin, refract(I, normal, 1.0 / ior), G, ior, footprint, t, lc);
+        if (uPhysical) transmitted = mix(transmitted, env(reflect(I,normal),origin.xy), fresnel(normal.z,ior));
+        col += transmitted * uSpec[k].yzw;
+        tir += t / float(uSpecN);
+      }
+      continue;
     }
     for (int c = 0; c < 3; c++) {
       float ior = uPhysical ? uIndices[c] : uIor + (float(c) - 1.0) * uDisp;
@@ -670,6 +718,10 @@ function create(cv, { overlay = false } = {}) {
     gl.uniform1i(view.u.uBg, 0); gl.uniform1i(view.u.uLm, 1); gl.uniform1f(view.u.uLmIn, 1 / out); gl.uniform1f(view.u.uLmPx, lmScale / dpr);
     for (const [n, k] of [['uDisp', 'disp'], ['uFrost', 'frost'], ['uRefl', 'refl'], ['uKey', 'key'], ['uKeySize', 'keySize'], ['uSun', 'sun'], ['uSunSize', 'sunSize'], ['uShadows', 'shadows']]) gl.uniform1f(view.u[n], P[k]);
     gl.uniform3fv(view.u.uIndices, indices);
+    gl.uniform1i(view.u.uSpecN, P.spectrum);
+    gl.uniform1i(view.u.uEdge, P.edge);
+    gl.uniform1i(view.u.uBounces, P.bounces);
+    if (P.spectrum) gl.uniform4fv(view.u.uSpec, spectrumWeights(P.spectrum));
     gl.uniform1i(view.u.uDebug, debug);
     gl.uniform1i(view.u.uOverlay, overlay ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

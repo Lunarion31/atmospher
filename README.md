@@ -233,10 +233,18 @@ Open [dom.html](examples/dom.html) for a working scene with native buttons, an i
 - Mount once per positioned scene. Use one full-size direct child with `data-backdrop`. Keep up to eight `data-glass` controls outside that subtree, above the canvas at z-index 2. Choose smoke, clear, ice, amber or red. Use a uniform corner radius.
 - Keep fallback styles in CSS. The adapter removes `data-glass-ready` for reduced motion or capture/render failures. Pass `{ settings, onError }` as the second argument to configure rendering and error reporting. Page lighting outside the controls stays unchanged.
 - DOM changes, image loads, element resize and scrolling inside the backdrop schedule updates. Use a child wrapper for scrolling content. Call `scene.refresh()` after external stylesheet or position changes and `scene.destroy()` on unmount. There is no idle animation loop.
-- Use bounded scenes and mostly static content. Each backdrop update serializes the subtree and decodes an image asynchronously, so rapid scrolling can lag. Use the core API for continuous video or canvas frames.
-- Images need data URLs or fetchable same-origin/CORS URLs. The page must allow data images. Use system fonts. Pseudo-elements, shadow DOM, fixed/sticky positioning, transforms on the scene, live form state and custom web fonts may differ or be missing. Tested in Chrome.
+- Use bounded scenes and mostly static content. Each backdrop update serializes the subtree and decodes an image asynchronously, so rapid scrolling can lag. Use a live `source` (below) for continuous video or canvas frames.
+- Images need data URLs or fetchable same-origin/CORS URLs; an image that can't be fetched is left out of the snapshot. A `<canvas>` or `<video>` inside the backdrop appears as a still of its current frame. The page must allow data images. Use system fonts. Pseudo-elements, shadow DOM, fixed/sticky positioning, transforms on the scene, live form state and custom web fonts may differ or be missing. Tested in Chrome.
 
 For a moving backdrop, use a full-size `<canvas data-backdrop>` as the direct child and call `scene.redraw()` after painting each frame. The adapter uploads the canvas pixels directly.
+
+To supply pixels some other way, pass `source` in the options. A function is called whenever the backdrop changes; an object with `live: true` is read on every draw. Each call receives `{ backdrop, scene, width, height, dpr }` and returns anything WebGL can upload (an image, canvas, video frame or bitmap), or a promise of one. `VitrumDOM.sources.snapshot()` and `VitrumDOM.sources.canvas()` are the built-in sources.
+
+```js
+// Refract a playing video, uploading its current frame on every draw.
+const scene = VitrumDOM.mount(el, { source: { live: true, read: () => video } });
+video.requestVideoFrameCallback(function tick() { scene.redraw(); video.requestVideoFrameCallback(tick); });
+```
 
 </details>
 

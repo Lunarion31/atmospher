@@ -2,17 +2,61 @@
 (function (glass) {
 'use strict';
 
+// Inline an image as a data URL. Resolves to null when the image can't be
+// fetched (for example a cross-origin URL without CORS), so one bad asset
+// drops out of the snapshot instead of failing the whole scene.
 async function inlineImage(url) {
   if (url.startsWith('data:')) return url;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Cannot load glass backdrop image');
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch { return null; }
+}
+
+// Pixels a <canvas> or <video> shows right now, as a data URL. Tainted or
+// empty media gives null.
+function mediaFrame(node) {
+  try {
+    if (node instanceof HTMLCanvasElement) return node.width && node.height ? node.toDataURL() : null;
+    if (!node.videoWidth || node.readyState < 2) return null;
+    const c = document.createElement('canvas');
+    c.width = node.videoWidth; c.height = node.videoHeight;
+    c.getContext('2d').drawImage(node, 0, 0);
+    return c.toDataURL();
+  } catch { return null; }
+}
+
+// Browser default styles per element type, read from a blank frame. A copied
+// property can be left out when it equals both this default and the parent's
+// value: the copy then ends up with the same value whether the property
+// inherits or not.
+const defaultStyles = new Map();
+let defaultFrame;
+function defaults(node) {
+  const key = node.namespaceURI + ' ' + node.localName;
+  if (defaultStyles.has(key)) return defaultStyles.get(key);
+  if (!defaultFrame?.isConnected) {
+    defaultFrame = document.createElement('iframe');
+    defaultFrame.setAttribute('aria-hidden', 'true');
+    defaultFrame.tabIndex = -1;
+    defaultFrame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+    document.documentElement.append(defaultFrame);
+  }
+  const doc = defaultFrame.contentDocument;
+  const el = doc.createElementNS(node.namespaceURI, node.localName);
+  doc.body.append(el);
+  const css = doc.defaultView.getComputedStyle(el), values = {};
+  for (const name of css) values[name] = css.getPropertyValue(name);
+  el.remove();
+  defaultStyles.set(key, values);
+  return values;
 }
 
 // Give the browser a self-contained copy of the styled subtree to rasterize.
@@ -33,20 +77,25 @@ async function capture(root, width, height, dpr) {
     if (!assets.has(url)) assets.set(url, inlineImage(url));
     return assets.get(url);
   }
-  function copy(node, parent) {
+  function copy(node, parent, parentStyle) {
     if (node.nodeType === 3) { parent.append(node.data); return; }
-    if (node.nodeType !== 1 || node.matches('script,style,link,iframe,object,embed,source')) return;
+    if (node.nodeType !== 1 || node.matches('script,style,link,iframe,object,embed,source,track')) return;
     const css = getComputedStyle(node);
     if (css.display === 'none') return;
-    const el = xml.importNode(node, false);
+    const media = node instanceof HTMLCanvasElement || node instanceof HTMLVideoElement;
+    // A canvas or video can't be serialized; stand in a still of its frame.
+    const el = media ? xml.createElementNS('http://www.w3.org/1999/xhtml', 'img') : xml.importNode(node, false);
     for (const attr of [...el.attributes]) {
-      if (/^(on|src|href|style|xlink:href)/i.test(attr.name)) el.removeAttribute(attr.name);
+      if (/^(on|src|srcset|href|style|xlink:href|poster)/i.test(attr.name)) el.removeAttribute(attr.name);
     }
     parent.append(el);
-    const rules = [];
+    const base = node === root ? null : defaults(node);
+    const rules = [], style = {};
     for (const key of css) {
       if (/^(--|animation|transition|pointer-events|cursor|will-change)/.test(key)) continue;
-      rules.push(key + ':' + css.getPropertyValue(key));
+      const value = style[key] = css.getPropertyValue(key);
+      if (base && base[key] === value && parentStyle?.[key] === value) continue;
+      rules.push(key + ':' + value);
     }
     el.setAttribute('style', rules.join(';'));
     if (node === root) {
@@ -58,18 +107,28 @@ async function capture(root, width, height, dpr) {
     if (node !== root && (scroller.scrollLeft || scroller.scrollTop) && css.position !== 'fixed') {
       el.style.translate = -scroller.scrollLeft + 'px ' + -scroller.scrollTop + 'px';
     }
+    if (media) {
+      const frame = mediaFrame(node);
+      if (frame) el.setAttribute('src', frame);
+      if (node instanceof HTMLVideoElement) el.style.objectFit = css.objectFit || 'contain';
+      return;
+    }
     if (node instanceof HTMLImageElement && (node.currentSrc || node.src)) {
-      pending.push(asset(node.currentSrc || node.src).then(src => el.setAttribute('src', src)));
+      pending.push(asset(node.currentSrc || node.src).then(src => { if (src) el.setAttribute('src', src); }));
     }
     const bg = css.backgroundImage;
     const urls = [...bg.matchAll(/url\("([^"]+)"\)/g)];
     if (urls.length) pending.push(Promise.all(urls.map(m => asset(m[1]))).then(data => {
       let i = 0;
-      el.style.backgroundImage = bg.replace(/url\("([^"]+)"\)/g, () => 'url("' + data[i++] + '")');
+      // A layer that failed to load becomes transparent; the others stay.
+      el.style.backgroundImage = bg.replace(/url\("([^"]+)"\)/g, () => {
+        const src = data[i++];
+        return src ? 'url("' + src + '")' : 'linear-gradient(transparent,transparent)';
+      });
     }));
-    for (const child of node.childNodes) copy(child, el);
+    for (const child of node.childNodes) copy(child, el, style);
   }
-  copy(root, box);
+  copy(root, box, null);
   await Promise.all(pending);
   const image = new Image();
   image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
@@ -77,9 +136,18 @@ async function capture(root, width, height, dpr) {
   return image;
 }
 
-function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = console.warn } = {}) {
+// Backdrop sources. Each returns pixels for the renderer: { live } sources
+// are read on every draw, others only when the backdrop changes.
+const sources = Object.freeze({
+  snapshot: () => ({ live: false, read: ({ backdrop, width, height, dpr }) => capture(backdrop, width, height, dpr) }),
+  canvas: () => ({ live: true, read: ({ backdrop }) => backdrop }),
+});
+
+function mount(scene, { lifts, foreground, surfaces, source, settings = {}, onError = console.warn } = {}) {
   const backdrop = scene.querySelector(':scope > [data-backdrop]');
   if (!backdrop) throw new Error('Expected a direct child with data-backdrop');
+  source ??= backdrop instanceof HTMLCanvasElement ? sources.canvas() : sources.snapshot();
+  if (typeof source === 'function') source = { live: false, read: source };
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
@@ -123,13 +191,11 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
       renderer ??= glass.create(canvas, { overlay: true });
       const dpr = glass.pixelRatio(scene.clientWidth, scene.clientHeight);
       let background;
-      // A full-scene canvas can supply its pixels directly on every redraw.
-      if (backdrop instanceof HTMLCanvasElement) {
-        background = backdrop;
+      // A live source (such as a full-scene canvas) supplies pixels on
+      // every redraw; others only when the backdrop has changed.
+      if (source.live || dirty) {
         dirty = false;
-      } else if (dirty) {
-        dirty = false;
-        background = await capture(backdrop, scene.clientWidth, scene.clientHeight, dpr);
+        background = await source.read({ backdrop, scene, width: scene.clientWidth, height: scene.clientHeight, dpr });
         if (disposed || motion.matches) return fallback();
       }
       const bounds = scene.getBoundingClientRect();
@@ -270,7 +336,7 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
     }
   };
 }
-const api = Object.freeze({ mount });
+const api = Object.freeze({ mount, sources });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else globalThis.VitrumDOM = globalThis.LiquidGlassDOM = api;
 })(typeof module !== 'undefined' && module.exports ? require('./liquid-glass.js') : globalThis.LiquidGlass);
