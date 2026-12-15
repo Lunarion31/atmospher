@@ -245,10 +245,23 @@ function mount(scene, options) {
     });
     output.dataset.lgLast = value;
   }
+  // While held, a slider is drawn under the pointer rather than on its current
+  // step, so coarse steps don't make it hop. Its value still only takes real steps.
+  const held = new Map();
+  function follow(input, clientX) {
+    const rect = input.getBoundingClientRect();
+    if (rect.width <= 50) return;
+    const fraction = clamp((clientX-rect.left-25)/(rect.width-50), 0, 1);
+    held.set(input, getComputedStyle(input).direction === 'rtl' ? 1-fraction : fraction);
+    update(input);
+  }
   function update(input) {
     const min = input.min === '' ? 0 : Number(input.min);
     const max = input.max === '' ? 100 : Number(input.max);
-    const percent = max > min ? 100 * (input.valueAsNumber - min) / (max - min) : 0;
+    const actual = max > min ? (input.valueAsNumber - min) / (max - min) : 0;
+    const percent = 100 * (held.get(input) ?? actual);
+    const travel = (input.clientWidth-50) * (getComputedStyle(input).direction === 'rtl' ? -1 : 1);
+    input.style.setProperty('--lg-glide', (percent/100 - actual)*travel + 'px');
     input.style.setProperty('--lg-progress', percent + '%');
     input.style.setProperty('--lg-inset', (25 - percent*.5) + 'px');
     input.classList.toggle('lg-empty', percent === 0);
@@ -771,6 +784,7 @@ function mount(scene, options) {
     }
     function reset() {
       press = null;
+      if (held.delete(el)) update(el);
       strain.value = strain.target = strain.velocity = 0;
       open.value = open.target = open.velocity = position.velocity = closeAt = 0;
       if (tabs) {
@@ -803,7 +817,10 @@ function mount(scene, options) {
       if (tabs) {
         const tab = e.target.closest('button');
         if (tab) position.target = center(tab);
-      } else position.target = destination();
+      } else {
+        if (!toggle) follow(el, e.clientX);
+        position.target = destination();
+      }
       reveal(160);
     });
     listen(window,'pointermove',e => {
@@ -813,6 +830,7 @@ function mount(scene, options) {
       speed = (e.clientX-lastX)/Math.max(1,e.timeStamp-lastTime);
       lastX = e.clientX;
       lastTime = e.timeStamp;
+      if (!tabs && !toggle) follow(el, e.clientX);
       if (dragged && (tabs || toggle)) {
         const edge = toggle ? 17 : 20;
         position.target = clamp(e.clientX-el.getBoundingClientRect().left,edge,el.clientWidth-edge);
@@ -822,6 +840,7 @@ function mount(scene, options) {
     function release(e) {
       if (!press || e.pointerId !== press.pointerId) return;
       press = null;
+      if (held.delete(el)) update(el);
       if (dragged && e.type === 'pointerup' && (tabs || toggle)) {
         // A drag commits once. Suppress the compatibility click from the same pointer.
         const block = event => {

@@ -53,6 +53,8 @@
   --lg-stop:var(--lg-color);--lg-start:var(--lg-rail,#c7c8cd);
 }
 .lg-slider.lg-empty {--lg-color:var(--lg-rail,#c7c8cd)}
+.lg-slider::-webkit-slider-thumb {translate:var(--lg-glide,0) 0}
+.lg-slider::-moz-range-thumb {translate:var(--lg-glide,0) 0}
 /* Over the glass rod the colours are see-through, so its edges and bending show. */
 [data-glass-ready] .lg-slider {--lg-track:var(--lg-shape)}
 .lg-slider::-webkit-slider-runnable-track {height:12px;background:var(--lg-track);border-radius:99px}
