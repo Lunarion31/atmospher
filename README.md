@@ -153,6 +153,13 @@ For custom position or scale animations on a raw DOM adapter, pass the Web Anima
 
 ### Glass over the live page
 
+| | `AtmospherUI.mount` | `AtmospherUI.live` |
+|---|---|---|
+| Bends | A backdrop you give it | The real page, including scrolling |
+| Browsers | Any with WebGL 2 | Chromium only |
+| Edges | Smooth | Slightly pixelated |
+| Bounces and sunlight | Yes | No |
+
 `AtmospherUI.mount` bends a backdrop you hand it. For glass that floats over your real page, such as a command palette or a chart overlay, use `live` instead:
 
 ```js

@@ -21,6 +21,7 @@ const paths = {
 const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
 const pages = {
+  which:['Which glass?','There are two kinds. Pick by what needs to be behind it.',''],
   checkbox:['Checkbox','A glass checkbox. Click it or press space.','Usage'],
   badge:['Badge','A small glass label for short status text.','Usage'],
   card:['Card','A glass panel for any content. The edge bends the background and the text stays sharp.','Usage'],
@@ -230,6 +231,23 @@ function render(){
   settings={};
   const full=['overview','materials','optics'].includes(page);
   const preview=$('#preview');
+  // The comparison is a page of text, with no preview or code sample of its own.
+  $('#examples').hidden=page==='which';
+  if(page==='which'){
+    const rows=[
+      ['What it bends','A background you give it','Your real page, including scrolling'],
+      ['Browsers','Any with WebGL 2, including Safari and Firefox','Chrome, Edge, Helium and other Chromium only'],
+      ['Edge quality','Smooth','Slightly pixelated, fainter colour fringe'],
+      ['Bounces and sunlight','Yes','No'],
+      ['Reflections','Of your background','Studio light only, not your page'],
+      ['Use it for','Controls over art, photos and gradients you control','Menus, palettes and overlays floating over a page'],
+      ['How','<code>AtmospherUI.mount(scene)</code>','<code>AtmospherUI.live(element)</code>']];
+    preview.innerHTML='<div class="compare"><table><thead><tr><th></th><th scope="col">Full glass</th><th scope="col">Live glass</th></tr></thead><tbody>'+
+      rows.map(([name,full,live])=>'<tr><th scope="row">'+name+'</th><td>'+full+'</td><td>'+live+'</td></tr>').join('')+
+      '</tbody></table></div><p><a href="live.html">Try the live glass demo</a></p>';
+    window.scrollTo(0,0);
+    return;
+  }
   if(page==='installation'){
     preview.innerHTML='<div class="codebox"><pre>npm install ./atmospher-0.4.0.tgz</pre></div><p><a href="../dist/atmospher-0.4.0.tgz" download>Download the package</a> and put it in the root of your project before running this command. The HTML version needs no package manager.</p>';
   }else{
