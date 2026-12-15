@@ -194,6 +194,159 @@ function createLens(el) {
   };
 }
 
+// How far the view shifts, in CSS px, at a distance inside the edge of a flat-topped slab:
+// Snell's law into the curved top, out through the flat base, then across the gap to the page.
+function edgeShift(distance, {edge, thickness, gap, ior, profile}) {
+  const u = 1 - Math.min(Math.max(distance/edge, 0), 1);
+  if (u <= 0) return 0;
+  const w = Math.max(1 - u**profile, 1e-4);
+  const tilt = Math.atan(Math.min(1.6, thickness/edge * u**(profile-1) * w**(1/profile-1)));
+  const inside = tilt - Math.asin(Math.sin(tilt)/ior);
+  const out = Math.asin(Math.min(ior*Math.sin(inside), .95));
+  return thickness * w**(1/profile) * Math.tan(inside) + gap*Math.tan(out);
+}
+
+// Glass over the live page. The full renderer can only bend a backdrop it is handed;
+// here the browser bends whatever is really behind the element, including scrolling
+// content, video and other canvases. Only Chromium runs SVG filters on a backdrop,
+// so elsewhere the element is left as it is and live() reports false.
+function live(element, options = {}) {
+  // The same finishes and proportions as the full renderer: flat slabs, or a full
+  // lens for round icon buttons.
+  const core = globalThis.Atmospher;
+  const finish = core?.materials[options.finish ?? 'clear'];
+  if (core && !finish) throw new Error('Unknown glass finish: ' + options.finish);
+  const material = finish ?? {tint: [1,1,1,0], rounding: 1, thickness: 1, gap: 1, glow: 0};
+  const [deep, thick, high] = options.lens ? [1,1,1] : [.3,.4,.6];
+  const P = {edge: 48*material.rounding*deep, thickness: 34*material.thickness*thick, gap: 14*material.gap*high,
+    ior: 1.5, profile: 3.2, dispersion: .006, ...options};
+  // Tinted glass filters the light coming through it.
+  const tint = [0,1,2].map(c => 1 - material.tint[3]*(1-material.tint[c]));
+  if (!globalThis.navigator?.userAgentData?.brands.some(b => b.brand === 'Chromium')) {
+    return {live: false, update() {}, destroy() {}};
+  }
+  const id = 'lg-live-' + ++nextId;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('width','0');
+  svg.setAttribute('height','0');
+  svg.setAttribute('aria-hidden','true');
+  svg.style.position = 'absolute';
+  // Each colour bends by a slightly different amount, which gives the edge its fringe.
+  // The browser reads one pixel per bend, so each colour is bent twice, half a
+  // pixel apart, and averaged. More passes look little better and drop frames.
+  const samples = [[-.25,-.25],[.25,.25]];
+  // Every step stays fully opaque: fading each sample to a quarter and adding them
+  // up would leave only a quarter of the colour levels, which shows as speckle.
+  let passes = '';
+  const join = (a, b, k, result) => `<feComposite in="${a}" in2="${b}" operator="arithmetic" k2="${k}" k3="${k}" result="${result}"/>`;
+  for (let sample = 0; sample < samples.length; sample++) {
+    for (let c = 0; c < 3; c++) {
+      const keep = [0,1,2].map(row => [0,1,2].map(col => row === c && col === c ? tint[c] : 0).join(' ')+' 0 0').join('  ');
+      passes += `<feDisplacementMap in="SourceGraphic" in2="map${sample}" data-channel="${c}" xChannelSelector="R" yChannelSelector="G" result="s${sample}c${c}b"/>
+        <feColorMatrix in="s${sample}c${c}b" values="${keep}  0 0 0 1 0" result="s${sample}c${c}"/>`;
+    }
+    passes += join(`s${sample}c0`, `s${sample}c1`, 1, `s${sample}rg`) + join(`s${sample}rg`, `s${sample}c2`, 1, `s${sample}`);
+  }
+  passes += join('s0','s1',.5,'all');
+  svg.innerHTML = `<filter id="${id}" x="0" y="0" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    ${samples.map((_,i) => `<feImage x="0" y="0" preserveAspectRatio="none" result="map${i}"/>`).join('')}${passes}
+  </filter>`;
+  document.body.append(svg);
+  const filter = svg.querySelector('filter'), images = [...svg.querySelectorAll('feImage')];
+  const bends = [...svg.querySelectorAll('feDisplacementMap')];
+  const previous = {filter: element.style.backdropFilter, image: element.style.backgroundImage, size: element.style.backgroundSize};
+  // The light on the edge comes from the real renderer: it draws this same piece
+  // over black, where the only thing left to see is what the glass reflects.
+  const stage = document.createElement('canvas');
+  stage.style.cssText = 'position:fixed;left:-9999px;top:0;pointer-events:none';
+  let renderer;
+  function light(width, height, radius, shape, ratio) {
+    if (!core) return '';
+    stage.style.width = width+'px';
+    stage.style.height = height+'px';
+    document.body.append(stage);
+    renderer ??= core.create(stage);
+    const black = document.createElement('canvas');
+    black.width = Math.round(width*ratio);
+    black.height = Math.round(height*ratio);
+    const paint = black.getContext('2d');
+    paint.fillRect(0,0,black.width,black.height);
+    const piece = {...material,
+      thickness: shape.thickness/core.defaults.thick, rounding: shape.edge/core.defaults.round, gap: shape.gap/core.defaults.gap};
+    renderer.render({background: black, dpr: ratio, settings: {ior: shape.ior, profile: shape.profile, sharp: 1, rim: .4},
+      shapes: [{x: width/2, y: height/2, w: width, h: height, r: radius, material: piece}]});
+    paint.drawImage(stage,0,0,black.width,black.height);
+    stage.remove();
+    const frame = paint.getImageData(0,0,black.width,black.height), d = frame.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const alpha = Math.max(d[i],d[i+1],d[i+2]);
+      for (let c = 0; c < 3; c++) d[i+c] = alpha ? d[i+c]*255/alpha : 0;
+      d[i+3] = alpha;
+    }
+    paint.putImageData(frame,0,0);
+    return black.toDataURL();
+  }
+  function update() {
+    const width = element.offsetWidth, height = element.offsetHeight;
+    if (!width || !height) return;
+    const corner = getComputedStyle(element).borderTopLeftRadius;
+    const half = Math.min(width, height)/2;
+    const radius = Math.min(corner.endsWith('%') ? parseFloat(corner)/100*width : parseFloat(corner) || 0, half);
+    const shape = {...P, edge: Math.max(1, Math.min(P.edge, half))};
+    let peak = 1;
+    for (let d = 0; d <= shape.edge; d += .25) peak = Math.max(peak, edgeShift(d, shape));
+    const scale = 2*peak*(1+P.dispersion*3);
+    const canvas = document.createElement('canvas');
+    // A map as sharp as the screen keeps the bent edge from turning into steps.
+    const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
+    const columns = canvas.width = Math.round(width*ratio), rows = canvas.height = Math.round(height*ratio);
+    const ctx = canvas.getContext('2d'), pixels = ctx.createImageData(columns, rows);
+    for (const node of [filter, ...images]) {
+      node.setAttribute('width', width);
+      node.setAttribute('height', height);
+    }
+    samples.forEach(([sx,sy], sample) => {
+      for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+        // Signed distance to the rounded rectangle, and the direction out of it.
+        const px = (x+.5+sx)/ratio-width/2, py = (y+.5+sy)/ratio-height/2;
+        const qx = Math.abs(px)-width/2+radius, qy = Math.abs(py)-height/2+radius;
+        const ox = Math.max(qx,0), oy = Math.max(qy,0), outer = Math.hypot(ox,oy);
+        const distance = radius - outer - Math.min(Math.max(qx,qy),0);
+        const nx = outer ? ox/outer : +(qx > qy), ny = outer ? oy/outer : +(qy >= qx);
+        const shift = distance < 0 ? 0 : edgeShift(distance, shape);
+        // A convex edge pulls the view in from nearer the middle.
+        const i = (y*columns+x)*4;
+        pixels.data[i] = Math.round(255*(.5 - Math.sign(px)*nx*shift/scale));
+        pixels.data[i+1] = Math.round(255*(.5 - Math.sign(py)*ny*shift/scale));
+        pixels.data[i+2] = 128;
+        pixels.data[i+3] = 255;
+      }
+      ctx.putImageData(pixels,0,0);
+      images[sample].setAttribute('href', canvas.toDataURL());
+    });
+    bends.forEach(node => node.setAttribute('scale', scale*(1+(node.dataset.channel-1)*P.dispersion*3)));
+    element.style.backdropFilter = `url(#${id})`;
+    const shine = light(width, height, radius, shape, ratio);
+    if (shine) {
+      element.style.backgroundImage = `url(${shine})`;
+      element.style.backgroundSize = '100% 100%';
+    }
+  }
+  const size = new ResizeObserver(update);
+  size.observe(element, {box: 'border-box'});
+  update();
+  return {
+    live: true,
+    update,
+    destroy() {
+      size.disconnect();
+      svg.remove();
+      renderer?.destroy?.();
+      Object.assign(element.style, {backdropFilter: previous.filter, backgroundImage: previous.image, backgroundSize: previous.size});
+    }
+  };
+}
+
 function mount(scene, options) {
   const events = new AbortController();
   const listen = (target, type, fn) => target.addEventListener(type, fn, { signal: events.signal });
@@ -897,7 +1050,7 @@ function mount(scene, options) {
     }
   };
 }
-const api = Object.freeze({ mount });
+const api = Object.freeze({ mount, live });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else globalThis.AtmospherUI = globalThis.LiquidGlassUI = api;
 })(typeof module !== 'undefined' && module.exports ? require('./liquid-glass-dom.js') : globalThis.LiquidGlassDOM);

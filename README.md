@@ -151,6 +151,19 @@ For custom position or scale animations on a raw DOM adapter, pass the Web Anima
 
 </details>
 
+### Glass over the live page
+
+`AtmospherUI.mount` bends a backdrop you hand it. For glass that floats over your real page, such as a command palette or a chart overlay, use `live` instead:
+
+```js
+const glass = AtmospherUI.live(document.querySelector('.palette'), { finish: 'smoke' });
+// round icon buttons: { finish: 'red', lens: true }
+// later
+glass.destroy();
+```
+
+It bends whatever is behind the element, including scrolling content and canvases, and follows the element's size and corner radius. Give the element a transparent or lightly tinted background. It has no sunlight, reflections or internal bounces, and only Chromium-based browsers support it: elsewhere `glass.live` is `false` and the element is left as you styled it.
+
 ## Rendering
 
 | Entry point | Browser global | Purpose |
