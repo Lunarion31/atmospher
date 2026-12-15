@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<noscript><style>[data-backdrop]{background:center/cover url(examples/assets/clouds.jpg)}footer,#heart{display:none}</style></noscript>
+<title>Atmosphēr — Liquid glass</title>
+<meta name="description" content="Explore Atmosphēr’s refractive glass components for HTML and React. Try five finishes over a changing sky.">
+<link rel="icon" href="examples/assets/atmospher.svg">
+<link rel="stylesheet" href="src/liquid-glass-ui.css">
+<link rel="stylesheet" href="site/home.css">
+<main class="lg-scene">
+  <div data-backdrop aria-hidden="true" data-sky="0">
+    <img alt="">
+    <div class="shade"></div>
+    <div class="word">Atmosphēr</div>
+  </div>
+  <header>
+    <a class="brand" href="./index.html"><img src="examples/assets/atmospher.svg" alt="">Atmosphēr</a>
+    <nav aria-label="Main">
+      <a href="examples/explainer.html">How it works</a>
+      <a href="examples/library.html">Docs</a>
+      <a href="examples/index.html">Glass lab</a>
+      <a class="lg-button download" data-glass="smoke" href="dist/atmospher-0.4.0.tgz" download>Download <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+    </nav>
+  </header>
+  <section aria-label="Playground">
+    <h1>Atmosphēr</h1>
+    <div class="actions">
+      <a class="lg-button lg-icon" href="examples/library.html#installation" aria-label="Installation" title="Installation"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg></a>
+      <a class="lg-button explore" href="examples/library.html#button">Explore components <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+      <button class="lg-button lg-icon" id="heart" data-glass="red" aria-label="Favorite this sky" aria-pressed="false" title="Favorite this sky"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 5 7 0 12 7 17 0 27 5 21 12Z"/></svg></button>
+    </div>
+    <p>Liquid glass for HTML, React and SwiftUI.</p>
+  </section>
+  <footer>
+    <div class="skies">
+      <button class="lg-button lg-icon" data-glass="clear" aria-label="Previous sky"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <button class="lg-button lg-icon" data-glass="clear" aria-label="Next sky"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+      <span aria-live="polite">Daylight</span>
+    </div>
+    <div class="materials" role="group" aria-label="Glass finish">
+      <span aria-live="polite">Smoke</span>
+      <button aria-label="Smoke" aria-pressed="true"></button>
+      <button aria-label="Clear" aria-pressed="false"></button>
+      <button aria-label="Ice" aria-pressed="false"></button>
+      <button aria-label="Amber" aria-pressed="false"></button>
+      <button aria-label="Red" aria-pressed="false"></button>
+    </div>
+  </footer>
+</main>
+<script src="examples/assets/photo.js"></script>
+<script src="src/liquid-glass.js"></script>
+<script src="src/liquid-glass-dom.js"></script>
+<script src="src/liquid-glass-ui.js"></script>
+<script src="site/home.js"></script>
+</html>

@@ -83,7 +83,7 @@ exports.GlassTabs = GlassTabs;
 exports.GlassCheckbox = forwardRef(function GlassCheckbox({material='smoke',className,...props},ref) {
   return h('input',{...props,ref,type:'checkbox',className:classes('lg-checkbox',className),'data-glass':material});
 });
-exports.GlassCard = forwardRef(function GlassCard({material='smoke',frost=true,className,...props},ref) {
+exports.GlassCard = forwardRef(function GlassCard({material='smoke',frost=false,className,...props},ref) {
   return h('div',{...props,ref,className:classes('lg-card',className),'data-frost':frost?'true':'false','data-glass':material});
 });
 exports.GlassBadge = function GlassBadge({material='smoke',className,...props}) {

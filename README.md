@@ -1,8 +1,8 @@
-# Vitrum
+# Atmosphēr
 
-Glass components for HTML and React. Vitrum bends the backdrop around curved edges in WebGL 2 while text and controls stay sharp in the DOM. One canvas supports up to eight visible glass surfaces.
+Glass components for HTML and React. Atmospher bends the backdrop around curved edges in WebGL 2 while text and controls stay sharp in the DOM. One canvas supports up to eight visible glass surfaces.
 
-[Browser starter](dist/vitrum-0.4.0-browser.zip) · [npm package](dist/vitrum-0.4.0.tgz) · [Components](#components) · [Rendering](#rendering) · [Development](#development)
+[Landing page](index.html) · [How it works](examples/explainer.html) · [Browser starter](dist/atmospher-0.4.0-browser.zip) · [npm package](dist/atmospher-0.4.0.tgz) · [Components](#components) · [Rendering](#rendering) · [Development](#development)
 
 ![Smoke glass buttons over the Daylight backdrop](design/smoke.png)
 
@@ -10,7 +10,7 @@ Glass components for HTML and React. Vitrum bends the backdrop around curved edg
 
 ### Plain HTML
 
-Unzip the [browser starter](dist/vitrum-0.4.0-browser.zip) and open `starter.html` to try the frost switch. To use Vitrum on another page, copy the stylesheet and three scripts alongside your HTML.
+Unzip the [browser starter](dist/atmospher-0.4.0-browser.zip) and open `starter.html` to try the frost switch. To use Atmospher on another page, copy the stylesheet and three scripts alongside your HTML.
 
 ```html
 <link rel="stylesheet" href="liquid-glass-ui.css">
@@ -24,7 +24,7 @@ Unzip the [browser starter](dist/vitrum-0.4.0-browser.zip) and open `starter.htm
 <script src="liquid-glass-dom.js"></script>
 <script src="liquid-glass-ui.js"></script>
 <script>
-  const ui = VitrumUI.mount(document.querySelector('.lg-scene'));
+  const ui = AtmospherUI.mount(document.querySelector('.lg-scene'));
 </script>
 ```
 
@@ -32,15 +32,15 @@ Mount once after the controls exist. Call `ui.destroy()` before removing the sce
 
 ### React
 
-Download [vitrum-0.4.0.tgz](dist/vitrum-0.4.0.tgz) into your project root. The React adapter requires React 18 or later. TypeScript declarations are included.
+Download [atmospher-0.4.0.tgz](dist/atmospher-0.4.0.tgz) into your project root. The React adapter requires React 18 or later. TypeScript declarations are included.
 
 ```sh
-npm install ./vitrum-0.4.0.tgz
+npm install ./atmospher-0.4.0.tgz
 ```
 
 ```tsx
-import { GlassCard, GlassScene } from 'vitrum/react';
-import 'vitrum/styles.css';
+import { GlassCard, GlassScene } from 'atmospher/react';
+import 'atmospher/styles.css';
 
 export default function Greeting() {
   return (
@@ -62,7 +62,7 @@ Components default to **Smoke**. Set `data-glass="ice"` in HTML or `material="ic
 
 | React | HTML class | Usage |
 | --- | --- | --- |
-| `GlassCard` | `lg-card` | Disable frost with `frost={false}` or `data-frost="false"`. |
+| `GlassCard` | `lg-card` | Clear by default; add frost with `frost` or `data-frost="true"`. |
 | `GlassButton` | `lg-button` | Accepts native button props and form events. |
 | `GlassIconButton` | `lg-button lg-icon` | Give the icon an accessible name with `aria-label`. |
 | `GlassBadge` | `lg-badge` | Wrap a short status label. |
@@ -105,7 +105,7 @@ After setting a range value in JavaScript, dispatch an `input` event or call `ui
 <script src="liquid-glass-dom.js"></script>
 <script src="liquid-glass-ui.js"></script>
 <script>
-  const ui = VitrumUI.mount(document.querySelector('.lg-scene'));
+  const ui = AtmospherUI.mount(document.querySelector('.lg-scene'));
 </script>
 ```
 
@@ -117,7 +117,7 @@ After setting a range value in JavaScript, dispatch an `input` event or call `ui
 Wrap the trigger and toast in `lg-notice`. Match the trigger's `data-toast` to the toast ID. You can also call `ui.showToast(id)`. Hover or focus pauses dismissal. Leaving restarts the timer.
 
 ```tsx
-import { GlassButton, GlassToast } from 'vitrum/react';
+import { GlassButton, GlassToast } from 'atmospher/react';
 
 export function Confirmation() {
   return (
@@ -129,23 +129,25 @@ export function Confirmation() {
 }
 ```
 
-Add `lg-notification` to a toast (React `className="lg-notification"`) for the wider, two-line layout. Place an optional `lg-avatar` span with a thumbnail and badge image before an `lg-message` span containing a strong title and message span. Include `<time data-toast-time></time>` to show the local time whenever the toast appears. The gallery uses clouds.jpg and vitrum.svg as example images. Supply your own image paths when copying it.
+Add `lg-notification` to a toast (React `className="lg-notification"`) for the wider, two-line layout. Place an optional `lg-avatar` span with a thumbnail and badge image before an `lg-message` span containing a strong title and message span. Include `<time data-toast-time></time>` to show the local time whenever the toast appears. The gallery uses clouds.jpg and atmospher.svg as example images. Supply your own image paths when copying it.
 
 </details>
 
 <details>
 <summary>Motion and gestures</summary>
 
+Pass `{ bendLabels: true }` to `AtmospherUI.mount` to let tab labels bend through the moving lens. Add `settings: { disp: 0.04, spectrum: 10 }` for a rainbow fringe.
+
 A shared spring loop preserves velocity when a gesture interrupts a return. It stops at rest. System reduced motion keeps the native controls and gestures available without the spring effects.
 
 - Buttons swell on hover and lift on press. Pull away while holding for a resisted stretch. Release to settle. WebGL adjusts the material during lift and restores the original preset afterward.
 - Hold and slide across tabs to preview the selection. Release to choose the nearest enabled tab.
 - Switches accept a click, drag or short flick. Pointer cancellation abandons the drag.
-- Range inputs retain native value handling. The 50 × 26 px thumb opens into a 90 × 46 px lens. Moving faster stretches it along the 12 px track. Set --lg-fill and --lg-rail to customize track colors. An optional output.lg-value linked by the input ID rolls changed digits individually. Set data-suffix on the output for a unit. During slider input the HTML backdrop updates live. Other glass controls reuse the previous texture until input pauses for 150 ms, then capture the new backdrop once.
+- Range inputs retain native value handling. The 50 × 26 px thumb turns into a 68 × 26 px lens while held. Lenses on tabs, sliders and switches stay inside their control. Set --lg-fill and --lg-rail to customize track colors. An optional output.lg-value linked by the input ID rolls changed digits individually. Set data-suffix on the output for a unit. During slider input the HTML backdrop updates live. Other glass controls reuse the previous texture until input pauses for 150 ms, then capture the new backdrop once.
 
 The moving tab uses the same WebGL smoke material as the Next sky button in [Atmosphere](examples/dom.html). Its lens refracts the backdrop while the foreground labels magnify as whole words. Switches and sliders use SVG displacement filters and a separate rim positioned relative to the viewport. They require SVG filters and data images for the displacement map. Use the supplied horizontal control dimensions for thumb alignment.
 
-For custom position or scale animations on a raw DOM adapter, pass the Web Animation to `scene.track(animation)` on the instance returned by `VitrumDOM.mount`. Use finite animations and check the system reduced-motion preference before starting them. Call `scene.redraw()` for a single geometry update without recapturing the backdrop.
+For custom position or scale animations on a raw DOM adapter, pass the Web Animation to `scene.track(animation)` on the instance returned by `AtmospherDOM.mount`. Use finite animations and check the system reduced-motion preference before starting them. Call `scene.redraw()` for a single geometry update without recapturing the backdrop.
 
 </details>
 
@@ -153,11 +155,11 @@ For custom position or scale animations on a raw DOM adapter, pass the Web Anima
 
 | Entry point | Browser global | Purpose |
 | --- | --- | --- |
-| `vitrum` | `Vitrum` | Draw shapes directly on a WebGL 2 canvas. |
-| `vitrum/dom` | `VitrumDOM` | Capture a backdrop for custom HTML elements. |
-| `vitrum/ui` | `VitrumUI` | Mount native controls and their interactions. |
-| `vitrum/react` | — | Compose components inside `GlassScene`. |
-| `vitrum/styles.css` | — | Load component styles. |
+| `atmospher` | `Atmospher` | Draw shapes directly on a WebGL 2 canvas. |
+| `atmospher/dom` | `AtmospherDOM` | Capture a backdrop for custom HTML elements. |
+| `atmospher/ui` | `AtmospherUI` | Mount native controls and their interactions. |
+| `atmospher/react` | — | Compose components inside `GlassScene`. |
+| `atmospher/styles.css` | — | Load component styles. |
 
 The JavaScript entry points support CommonJS and ES module bundlers. The core has no runtime dependencies. The browser scripts also expose the legacy `LiquidGlass`, `LiquidGlassDOM`, and `LiquidGlassUI` names.
 
@@ -172,14 +174,14 @@ Serve this snippet alongside the script and an image named clouds.jpg.
 <canvas id="glass" style="width:360px;height:220px"></canvas>
 <script src="liquid-glass.js"></script>
 <script>
-  const renderer = Vitrum.create(document.querySelector('#glass'));
+  const renderer = Atmospher.create(document.querySelector('#glass'));
   const photo = new Image();
   photo.onload = () => {
     renderer.render({
       background: photo,
       shapes: [
-        { x: 85, y: 110, w: 96, material: Vitrum.materials.red },
-        { x: 245, y: 110, w: 160, h: 80, r: 24, material: Vitrum.materials.smoke }
+        { x: 85, y: 110, w: 96, material: Atmospher.materials.red },
+        { x: 245, y: 110, w: 160, h: 80, r: 24, material: Atmospher.materials.smoke }
       ]
     });
   };
@@ -191,8 +193,8 @@ Give the canvas explicit CSS dimensions. Call `render(options)` after resize or 
 
 - `background` accepts a loaded image, canvas or ready video frame. It fills the canvas by stretching to fit. For cover cropping, draw into a matching 2D canvas first. Supply the source on first draw and whenever its pixels change. Omit it to reuse the previous upload. Use same-origin or CORS-enabled sources. For HTML, use the adapter below.
 - `shapes` is the complete array for this frame. Coordinates are CSS pixels from the canvas top left. Each shape needs center `x, y` and width `w`. Height `h` defaults to width, radius `r` to half the shorter side, and corner exponent `n` to 2. Use 2.4 for softer squircle corners.
-- `material` on a shape defaults to clear. The frozen presets are `Vitrum.materials.smoke`, `.clear`, `.ice`, `.amber` and `.red`. Customize by copying, e.g. `{ ...Vitrum.materials.red, glow: 0.12 }`. Tint is [red, green, blue, strength] in 0–1. Thickness, rounding and gap are multipliers.
-- `settings` overrides individual keys in `Vitrum.defaults` for this draw. Try `{ merge: 24, sun: 0.5 }`. Inspect `Vitrum.parameters` for [key, label, min, max, step, default]. Focused sunlight requires float render targets. The default sun value of zero skips the light-map pass.
+- `material` on a shape defaults to clear. The frozen presets are `Atmospher.materials.smoke`, `.clear`, `.ice`, `.amber` and `.red`. Customize by copying, e.g. `{ ...Atmospher.materials.red, glow: 0.12 }`. Tint is [red, green, blue, strength] in 0–1. Thickness, rounding and gap are multipliers.
+- `settings` overrides individual keys in `Atmospher.defaults` for this draw. Try `{ merge: 24, sun: 0.5 }`. Inspect `Atmospher.parameters` for [key, label, min, max, step, default]. Focused sunlight requires float render targets. The default sun value of zero skips the light-map pass.
 - `sunPos` is an optional [x, y] light position in CSS pixels. Omit for a fixed upper-left light. The lab computes its own position from the brightest area.
 - `dpr` tracks device pixel ratio up to 4×. Above 2× the default limits the drawing buffer to roughly 8.3 million pixels. The shader samples high-distortion regions up to eight times per pixel to reduce stair-stepping along curved rims. Set it to 1 for lower GPU load. Set `debug` to 1 for normals or 2 for total internal reflection.
 
@@ -226,23 +228,23 @@ Open [dom.html](examples/dom.html) for a working scene with native buttons, an i
 <script src="liquid-glass.js"></script>
 <script src="liquid-glass-dom.js"></script>
 <script>
-  const scene = VitrumDOM.mount(document.querySelector('.scene'));
+  const scene = AtmospherDOM.mount(document.querySelector('.scene'));
 </script>
 ```
 
 - Mount once per positioned scene. Use one full-size direct child with `data-backdrop`. Keep up to eight `data-glass` controls outside that subtree, above the canvas at z-index 2. Choose smoke, clear, ice, amber or red. Use a uniform corner radius.
-- Keep fallback styles in CSS. The adapter removes `data-glass-ready` for reduced motion or capture/render failures. Pass `{ settings, onError }` as the second argument to configure rendering and error reporting. Page lighting outside the controls stays unchanged.
+- Keep fallback styles in CSS. The adapter removes `data-glass-ready` for reduced motion or capture/render failures. Pass `{ settings, onError }` as the second argument to configure rendering and error reporting, and `supersample: 2` for smoother edges at about four times the rendering cost. Page lighting outside the controls stays unchanged.
 - DOM changes, image loads, element resize and scrolling inside the backdrop schedule updates. Use a child wrapper for scrolling content. Call `scene.refresh()` after external stylesheet or position changes and `scene.destroy()` on unmount. There is no idle animation loop.
 - Use bounded scenes and mostly static content. Each backdrop update serializes the subtree and decodes an image asynchronously, so rapid scrolling can lag. Use a live `source` (below) for continuous video or canvas frames.
 - Images need data URLs or fetchable same-origin/CORS URLs; an image that can't be fetched is left out of the snapshot. A `<canvas>` or `<video>` inside the backdrop appears as a still of its current frame. The page must allow data images. Use system fonts. Pseudo-elements, shadow DOM, fixed/sticky positioning, transforms on the scene, live form state and custom web fonts may differ or be missing. Tested in Chrome.
 
 For a moving backdrop, use a full-size `<canvas data-backdrop>` as the direct child and call `scene.redraw()` after painting each frame. The adapter uploads the canvas pixels directly.
 
-To supply pixels some other way, pass `source` in the options. A function is called whenever the backdrop changes; an object with `live: true` is read on every draw. Each call receives `{ backdrop, scene, width, height, dpr }` and returns anything WebGL can upload (an image, canvas, video frame or bitmap), or a promise of one. `VitrumDOM.sources.snapshot()` and `VitrumDOM.sources.canvas()` are the built-in sources.
+To supply pixels some other way, pass `source` in the options. A function is called whenever the backdrop changes; an object with `live: true` is read on every draw. Each call receives `{ backdrop, scene, width, height, dpr }` and returns anything WebGL can upload (an image, canvas, video frame or bitmap), or a promise of one. `AtmospherDOM.sources.snapshot()` and `AtmospherDOM.sources.canvas()` are the built-in sources.
 
 ```js
 // Refract a playing video, uploading its current frame on every draw.
-const scene = VitrumDOM.mount(el, { source: { live: true, read: () => video } });
+const scene = AtmospherDOM.mount(el, { source: { live: true, read: () => video } });
 video.requestVideoFrameCallback(function tick() { scene.redraw(); video.requestVideoFrameCallback(tick); });
 ```
 
@@ -269,6 +271,7 @@ Open [library.html](examples/library.html) locally from the source checkout for 
 | Folder | Contents |
 | --- | --- |
 | [src](src/) | WebGL renderer, DOM and React adapters, styles, and type declarations |
+| [swift](swift/) | Native SwiftUI package and Atmosphere demo |
 | [examples](examples/) | Gallery, starter, optics demos, and their assets |
 | [design](design/) | Material guidelines and visual baselines |
 | [tests](tests/) | Unit, browser, and visual regression tests |

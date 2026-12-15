@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vitrum Lab</title>
-<link rel="icon" href="assets/vitrum.svg" type="image/svg+xml">
+<title>Atmosphēr Lab</title>
+<link rel="icon" href="assets/atmospher.svg" type="image/svg+xml">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #ccc; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
   #gl { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -47,9 +47,9 @@
 <script>
 const cv = document.getElementById('gl');
 let renderer;
-try { renderer = Vitrum.create(cv); }
+try { renderer = Atmospher.create(cv); }
 catch (error) { document.getElementById('err').style.display = 'grid'; throw error; }
-const { parameters: SPEC, materials } = Vitrum;
+const { parameters: SPEC, materials } = Atmospher;
 const P = {}; SPEC.forEach(s => P[s[0]] = s[5]);
 let sunMode = 'bright', sunPos = [0, 0], sunTarget = [0, 0], debug = 0, backdrop = 'photo';
 
@@ -184,7 +184,7 @@ function drawColor() {
   bx.fillStyle = g; bx.fillRect(0, 0, W, PAGE_H);
   bx.fillStyle = '#fff'; bx.textAlign = 'center';
   bx.font = `800 ${Math.min(150, W / 7)}px -apple-system, system-ui, sans-serif`;
-  for (let y = 200; y < PAGE_H; y += 400) bx.fillText('Vitrum', W / 2, y);
+  for (let y = 200; y < PAGE_H; y += 400) bx.fillText('Atmosphēr', W / 2, y);
   bx.save(); bx.beginPath(); bx.rect(0, 380, W, 160); bx.clip();
   for (let x = -300; x < W + 300; x += 30) { bx.fillStyle = (x / 30) % 2 ? '#111' : '#f2f2f2'; bx.fillRect(x, 380, 15, 160); }
   bx.restore();
@@ -247,7 +247,7 @@ function layout(snap) {
   shapes.forEach(s => { s.tx = W / 2 + s.gx * sx; s.ty = Hh / 2 - 60 + s.gy * sy; if (snap) { s.x = s.tx; s.y = s.ty; s.vx = s.vy = 0; } });
 }
 function resize() {
-  dpr = Vitrum.pixelRatio(innerWidth, innerHeight);
+  dpr = Atmospher.pixelRatio(innerWidth, innerHeight);
   W = innerWidth; Hh = innerHeight;
   bgc.width = Math.round(W * dpr); bgc.height = Math.round(Hh * dpr);
   scroll = Math.max(0, Math.min(scroll, pageH() - Hh));

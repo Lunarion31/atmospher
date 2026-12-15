@@ -3,4 +3,6 @@ node_modules/
 .env
 .env.*
 dist/*
-!dist/vitrum-0.4.0*
+!dist/atmospher-0.4.0*
+public/
+.wrangler/

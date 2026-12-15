@@ -64,7 +64,7 @@ const path = require('node:path');
     }));
     assert.ok(await page.$('[data-glass-ready]'));
     const green = await page.evaluate(async () => {
-      const src = VitrumDOM.sources.snapshot();
+      const src = AtmospherDOM.sources.snapshot();
       const img = await src.read({ backdrop: article, scene: article.parentElement, width: 40, height: 40, dpr: 1 });
       const c = document.createElement('canvas'); c.width = c.height = 40;
       const g = c.getContext('2d'); g.drawImage(img, 0, 0);

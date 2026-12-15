@@ -1,4 +1,4 @@
-// Vitrum • WebGL 2 renderer
+// Atmospher • WebGL 2 renderer
 (function () {
 'use strict';
 // ---------- parameters ----------
@@ -23,6 +23,8 @@ const SPEC = [
   ['spectrum', 'Spectral samples (0 = red, green, blue)', 0, 12, 1, 0],
   ['edge', 'Past the picture edge (0 = stretch · 1 = mirror)', 0, 1, 1, 0],
   ['bounces', 'Bounces inside the glass (above 5: trapped light leaks out instead of going black)', 5, 16, 1, 5],
+  ['sharp', 'Edge sharpness (0 = soft · 1 = crisp)', 0, 1, 1, 0],
+  ['rim', 'Rim line (studio lights low around the glass)', 0, 3, 0.05, 0],
 ];
 
 const parameters = Object.freeze(SPEC.map(Object.freeze));
@@ -314,6 +316,7 @@ const FS = `
 uniform sampler2D uBg, uLm;
 uniform float uShadows, uLmIn, uLmPx, uDisp, uFrost, uRefl, uKey, uKeySize, uSun, uSunSize;
 uniform int uDebug;
+uniform float uRim;
 uniform bool uOverlay;
 uniform vec3 uIndices;
 // Spectral mode: per wavelength, its place across the spread (-1 red … +1 blue) and its RGB weight.
@@ -321,7 +324,7 @@ uniform int uSpecN;
 uniform vec4 uSpec[12];
 out vec4 o;
 
-uniform int uEdge, uBounces;
+uniform int uEdge, uBounces, uSharp;
 // Rays that land past the edge of the picture: stretch its last row of pixels (0), or continue the
 // picture as its mirror image (1), so a rim near the edge keeps bending real detail instead of streaks.
 vec2 edgeUv(vec2 uv) { return uEdge == 1 ? 1.0 - abs(1.0 - mod(uv, 2.0)) : uv; }
@@ -388,7 +391,7 @@ vec3 inside(vec3 pos, vec3 dir, Glass G, float ior, float spread, inout float ti
         // Read the page averaged over the patch this pixel sees (plus a hair: no glass is perfect),
         // so it doesn't grain, or crackle as the glass moves. Capped low: the rim's bent image is
         // what makes it read as glass.
-        vec3 bg = soft(land, max(max(G.softness,uFrost), min(log2(spread), 1.5) + 0.25)) * pageLight(land, spread);
+        vec3 bg = soft(land, max(max(G.softness,uFrost), uSharp == 1 ? clamp(log2(spread) - 1.0, 0.0, 1.0) : min(log2(spread), 1.5) + 0.25)) * pageLight(land, spread);
         if (uPhysical) return bg * transmission(G,len) * (1.0-fresnel(-R2.z,ior));
         return bg * thr * exp(-uAbsorb * len / uDpr);
       }
@@ -428,13 +431,26 @@ vec3 inside(vec3 pos, vec3 dir, Glass G, float ior, float spread, inout float ti
   return env(normalize(vec3(dir.xy, abs(dir.z))), pos.xy) * thr;
 }
 
+// Two long studio lights standing low around the glass, up-left and down-right. Only the steep
+// rim tilts far enough to mirror them toward the eye, so they show as a thin line that fades
+// round the corners. Nothing is drawn: it's Fresnel's law times what the surface reflects.
+float rimLight(vec2 q, Glass G) {
+  float d = scene(q);
+  if (d >= 0.0 || -d > G.b) return 0.0;
+  vec3 N = topN(q, d, G), R = reflect(vec3(0.0, 0.0, -1.0), N);
+  float side = dot(R.xy / max(length(R.xy), 1e-4), normalize(vec2(-0.6, -0.8)));
+  float facing = pow(abs(side), 4.0) * (side > 0.0 ? 1.0 : 0.7);
+  float height = exp(-pow((R.z + 0.93) / 0.055, 2.0));
+  return 2.4 * facing * height * fresnel(N.z, uIor);
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   float dpx = scene(p);
   if (uDebug == 3) { o = vec4(pageLight(p, 1.0) * 0.5, 1.0); return; }   // the traced sunlight alone
   vec3 outside = rolloff(tap(p, 0.0) * pageLight(p, 1.0));
   if (uPhysical) outside = displayLight(outside);
-  float aa = 0.75 * uDpr;
+  float aa = uSharp == 1 ? 0.7 : 0.75 * uDpr;   // device px: a crisp outline is about one pixel wide
   float mask = 1.0 - smoothstep(-aa, aa, dpx);
   if (mask <= 0.0) { o = uOverlay ? vec4(0.0) : vec4(outside, 1.0); return; }
 
@@ -466,6 +482,8 @@ void main() {
     vec2(-1.,-2.), vec2(2.,-1.), vec2(1.,2.), vec2(-2.,1.)
   );
   int samples = (dpx > -1.5*uDpr || spread > 6.0) ? 8 : (spread > 2.0 ? 4 : 1);
+  // Crisp mode blurs less, so it needs more rays wherever the view is squeezed.
+  if (uSharp == 1) samples = (dpx > -1.5*uDpr || spread > 2.0) ? 8 : (spread > 1.1 ? 4 : 1);
   float footprint = max(1.0, spread * inversesqrt(float(samples)));
   vec3 col = vec3(0.0);
   float tir = 0.0;
@@ -508,10 +526,16 @@ void main() {
   }
   col /= float(samples);
   tir /= float(samples);
+  // The line is only a few pixels wide, so average it over the pixel or it stair-steps.
+  float line = 0.0;
+  if (uRim > 0.0) {
+    for (int s = 0; s < 8; s++) line += rimLight(p + offsets[s] / 8.0, G);
+    line *= uRim / 8.0;
+  }
   if (uDebug == 2) { o = vec4(vec3(tir), 1.0); return; }
 
   if (uPhysical) {
-    vec3 rgb = displayLight(rolloff(col));
+    vec3 rgb = displayLight(rolloff(col + line));
     o = uOverlay ? vec4(rgb * mask, mask) : vec4(mix(outside,rgb,mask),1.0);
     return;
   }
@@ -523,6 +547,7 @@ void main() {
   col += G.tint.rgb * G.glow * 1.5 * pow(clamp(topH(dpx, G) / max(G.T, 1e-3), 0.0, 1.0), 0.8);
   // Reflection off the top: ~4% straight on, nearly all at grazing angles.
   col = mix(col, env(reflect(I, N), p), clamp(fresnel(N.z, uIor) * uRefl, 0.0, 1.0));
+  col += line;
   o = uOverlay ? vec4(rolloff(col) * mask, mask) : vec4(mix(outside, rolloff(col), mask), 1.0);
 }
 `;
@@ -536,7 +561,7 @@ function pixelRatio(width, height, device = globalThis.devicePixelRatio || 1) {
 
 function create(cv, { overlay = false } = {}) {
   const gl = cv.getContext('webgl2', { antialias: false, alpha: overlay });
-  if (!gl) throw new Error('Vitrum requires WebGL 2');
+  if (!gl) throw new Error('Atmospher requires WebGL 2');
   let disposed = false, hasBackground = false;
   // ---------- GL ----------
   function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
@@ -721,6 +746,8 @@ function create(cv, { overlay = false } = {}) {
     gl.uniform1i(view.u.uSpecN, P.spectrum);
     gl.uniform1i(view.u.uEdge, P.edge);
     gl.uniform1i(view.u.uBounces, P.bounces);
+    gl.uniform1i(view.u.uSharp, P.sharp);
+    gl.uniform1f(view.u.uRim, P.rim);
     if (P.spectrum) gl.uniform4fv(view.u.uSpec, spectrumWeights(P.spectrum));
     gl.uniform1i(view.u.uDebug, debug);
     gl.uniform1i(view.u.uOverlay, overlay ? 1 : 0);
@@ -743,5 +770,5 @@ function create(cv, { overlay = false } = {}) {
 
 const api = Object.freeze({ create, materials, defaults, parameters, pixelRatio, dispersionIndices });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
-else globalThis.Vitrum = globalThis.LiquidGlass = api;
+else globalThis.Atmospher = globalThis.LiquidGlass = api;
 })();

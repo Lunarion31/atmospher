@@ -38,7 +38,7 @@ const path = require('node:path');
     assert.ok(initial > 30);
     await reset.hover();
     await page.mouse.down();
-    await page.waitForFunction(w => widths.at(-1) > w * 1.08, initial);
+    await page.waitForFunction(w => widths.at(-1) < w * 0.98, initial);
     const resting = await reset.boundingBox();
     await page.mouse.move(resting.x-90,resting.y+65,{steps:5});
     await page.waitForFunction(() => parseFloat(document.querySelector('#reset').style.getPropertyValue('--lg-move')) < -3);
@@ -67,8 +67,8 @@ const path = require('node:path');
       if (selector === '.lg-slider') {
         await page.waitForTimeout(280);
         const lens = await page.locator('.lg-range-lens').boundingBox();
-        assert.ok(Math.abs(lens.width-90)<1 && Math.abs(lens.height-46)<1);
-        assert.equal(await control.getAttribute('data-glass'),null);
+        assert.ok(Math.abs(lens.width-68)<1 && Math.abs(lens.height-26)<1);
+        assert.equal(await control.getAttribute('data-glass'),'clear');
       }
       await page.mouse.up();
       await page.waitForSelector(selector+'.lg-open',{state:'detached'});
@@ -91,7 +91,7 @@ const path = require('node:path');
     await page.waitForTimeout(400);
     const beforeDrag = await page.evaluate(()=>captures);
     await drag('.lg-slider',.68,.3);
-    assert.equal(await page.evaluate(()=>captures),beforeDrag+1,'only capture the settled brightness');
+    assert.ok(await page.evaluate(()=>captures)>beforeDrag,'the glass keeps up with the brightness');
     assert.ok(await page.locator('.lg-slider').evaluate(el => el.valueAsNumber < 40));
     await reset.click();
     await page.getByRole('tab',{name:'Day'}).focus();

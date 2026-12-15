@@ -1,4 +1,4 @@
-// Native controls for Vitrum. Enhance a scene once, then use normal DOM events.
+// Native controls for Atmospher. Enhance a scene once, then use normal DOM events.
 (function (dom) {
 'use strict';
 // Give transitions more time without changing spring damping or gesture thresholds.
@@ -52,18 +52,80 @@ function lensField(slider) {
 }
 // Keep glyphs out of the displacement map. Magnify each label as a unit
 // above the moving WebGL surface, so only the backdrop is refracted.
-function createTabLens(list) {
+// The check starts as a dot and grows along its path. Each frame is drawn once
+// into a strip that every checkbox shares; CSS then steps through it.
+let checkSheet;
+const CHECK_FRAMES = 32;
+function glassCheck() {
+  if (checkSheet !== undefined) return checkSheet;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size*CHECK_FRAMES; canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (!g) return checkSheet = '';
+  const [a,b,c] = [[8,16.5],[13.5,22],[24,11]];
+  const first = Math.hypot(b[0]-a[0],b[1]-a[1]), second = Math.hypot(c[0]-b[0],c[1]-b[1]);
+  g.strokeStyle = 'white';
+  g.lineCap = g.lineJoin = 'round';
+  for (let frame = 1; frame < CHECK_FRAMES; frame++) {
+    const t = frame/(CHECK_FRAMES-1);
+    const born = Math.min(t/.18,1), run = clamp((t-.18)/.82,0,1);
+    const grown = (first+second)*run*run*(3-2*run);
+    const along = (from,to,f) => [from[0]+(to[0]-from[0])*f, from[1]+(to[1]-from[1])*f];
+    g.setTransform(size/32,0,0,size/32,frame*size,0);
+    g.lineWidth = 3.6*born;
+    g.beginPath();
+    g.moveTo(...a);
+    if (grown <= first) g.lineTo(...along(a,b,Math.max(grown,.01)/first));
+    else { g.lineTo(...b); g.lineTo(...along(b,c,(grown-first)/second)); }
+    g.stroke();
+  }
+  return checkSheet = `url("${canvas.toDataURL()}")`;
+}
+
+function createTabLens(list, scene, words) {
   const tabs = [...list.querySelectorAll(':scope > button')];
   const properties = ['--lg-x-lens','--lg-w-lens','--lg-h-lens','--lg-solid'];
+  function unbend() {
+    words?.delete(list);
+    for (const tab of tabs) tab.style.removeProperty('clip-path');
+  }
+  // Cut the lens out of the HTML labels and hand those words to the backdrop,
+  // where the glass bends them. Outside the lens they stay ordinary text.
+  function bendLabels(x,w,h,zooms) {
+    const bounds = scene.getBoundingClientRect(), rect = list.getBoundingClientRect();
+    const r = h/2;
+    // The track's own colour goes underneath, so the lens doesn't punch a hole in it.
+    const track = { color: getComputedStyle(list).backgroundColor, w: rect.width, h: rect.height, r: rect.height/2,
+      x: rect.left-bounds.left-scene.clientLeft, y: rect.top-bounds.top-scene.clientTop };
+    words.set(list, [track, ...tabs.map((tab,i) => {
+      const tw = tab.offsetWidth, th = tab.offsetHeight;
+      const left = x-w/2-tab.offsetLeft, right = left+w;
+      const top = list.clientHeight/2-tab.offsetTop-r, bottom = top+h;
+      tab.style.clipPath = `path(evenodd, "M-60 -60H${tw+60}V${th+60}H-60Z M${left+r} ${top}H${right-r}` +
+        `A${r} ${r} 0 0 1 ${right-r} ${bottom}H${left+r}A${r} ${r} 0 0 1 ${left+r} ${top}Z")`;
+      const css = getComputedStyle(tab);
+      return { text: tab.textContent.trim(), scale: zooms[i], color: css.color,
+        font: `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`,
+        x: rect.left-bounds.left-scene.clientLeft+list.clientLeft+tab.offsetLeft+tw/2,
+        y: rect.top-bounds.top-scene.clientTop+list.clientTop+tab.offsetTop+th/2 };
+    })]);
+  }
   function hide() {
     if (!list.classList.contains('lg-open')) return;
-    list.classList.remove('lg-open');
+    unbend();
+    list.classList.remove('lg-open','lg-sliding');
     for (const name of properties) list.style.removeProperty(name);
     for (const tab of tabs) tab.style.removeProperty('--lg-zoom');
   }
   return {
-    draw(x,w,h,amount) {
+    draw(x,w,h,amount,plain) {
       if (amount < .005) return hide();
+      list.classList.toggle('lg-sliding',!!plain);
+      // On a click the pill turns see-through as it travels, over steady labels:
+      // glass without the zoom, the bending text or the colour changes.
+      const travel = plain ? amount : 0;
+      if (plain) { unbend(); amount = 0; }
       const zooms = tabs.map(tab => {
         const distance = Math.abs(x - tab.offsetLeft - tab.offsetWidth/2);
         const t = clamp(1-distance/(w*.73),0,1);
@@ -73,8 +135,9 @@ function createTabLens(list) {
       list.style.setProperty('--lg-x-lens', x+'px');
       list.style.setProperty('--lg-w-lens', w+'px');
       list.style.setProperty('--lg-h-lens', h+'px');
-      list.style.setProperty('--lg-solid', 1-amount);
+      list.style.setProperty('--lg-solid', 1-(plain ? .72*travel : amount));
       tabs.forEach((tab,i) => tab.style.setProperty('--lg-zoom',zooms[i]));
+      if (words && !plain) bendLabels(x,w,h,zooms);
     },
     destroy: hide
   };
@@ -189,8 +252,27 @@ function mount(scene, options) {
     input.style.setProperty('--lg-progress', percent + '%');
     input.style.setProperty('--lg-inset', (25 - percent*.5) + 'px');
     input.classList.toggle('lg-empty', percent === 0);
+    shape(input, percent/100);
     roll(input);
   }
+  // The bar over the glass is one rounded shape split into two colours, so
+  // there is no joint between separate pieces to show up as a line.
+  function shape(input, fraction) {
+    const width = input.clientWidth;
+    if (width < 50) return;
+    const css = getComputedStyle(input), rtl = css.direction === 'rtl';
+    const fill = css.getPropertyValue('--lg-fill').trim() || 'rgba(33,134,255,.66)';
+    const at = Math.round(25 + (width-50)*(rtl ? 1-fraction : fraction));
+    // Both ends of the fill are round, the moving one too, over a full-length rail.
+    const clear = 'rgba(255,255,255,.24)';
+    const start = rtl ? at-6 : 19, end = rtl ? width-19 : at+6;
+    const capsule = (x,w,color) => `<rect x="${x}" width="${w}" height="12" rx="6" fill="${color}"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="12">` +
+      capsule(19,width-38,clear) + (fraction === 0 ? '' : capsule(start,end-start,fill)) + '</svg>';
+    input.style.setProperty('--lg-shape', `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0/100% 100% no-repeat`);
+  }
+  const widths = new ResizeObserver(entries => { for (const entry of entries) update(entry.target); });
+  for (const slider of sliders) widths.observe(slider);
   for (const slider of sliders) {
     listen(slider, 'input', () => update(slider));
     listen(slider, 'lg-sync', () => update(slider));
@@ -266,9 +348,16 @@ function mount(scene, options) {
     }
   }
   const lifts = new Map();
+  // Opt-in: tab labels bend through the moving lens.
+  const words = options?.bendLabels ? new Map() : null;
+  // Untinted glass, so the words stay bright as they pass through.
+  if (words) for (const list of lists) indicators.get(list).dataset.glass = 'clear';
+  // A slider's track is a rod of glass under its coloured fill.
+  for (const el of sliders) el.dataset.glass ??= 'clear';
   const foreground = new Set([...sliders,...counters.values()].filter(el => !el.hasAttribute('data-glass')));
   const surfaces = new Map(indicators);
-  const renderer = dom.mount(scene, {...options, lifts, foreground, surfaces});
+  const renderer = dom.mount(scene, {...options, lifts, foreground, surfaces,
+    ink: words && (() => [...words.values()].flat())});
   // Run before the host's input handler changes the backdrop. Browsers may
   // flush mutation observers between listeners on the same input event.
   scene.addEventListener('input', event => {
@@ -276,7 +365,7 @@ function mount(scene, options) {
   }, {capture:true, signal:events.signal});
   // Animate the measured surface along with its DOM content.
   const animations = new Map();
-  function pop(el, from = .86) {
+  function pop(el, from = .86,duration=300) {
     if (motion.matches || !el.animate) return;
     const current = getComputedStyle(el).scale;
     animations.get(el)?.cancel();
@@ -286,10 +375,16 @@ function mount(scene, options) {
       frames.unshift({scale:current==='none'?'1':current});
     }
     const animation = el.animate(frames,
-      {duration:300*durationScale,easing:'cubic-bezier(.22,.61,.36,1)'});
+      {duration:duration*durationScale,easing:'cubic-bezier(.22,.61,.36,1)'});
     animations.set(el,animation);
     renderer.track(animation);
     animation.finished.then(()=>{ if (animations.get(el)===animation) animations.delete(el); },()=>{});
+  }
+  const boxes = scene.querySelectorAll('.lg-checkbox');
+  const beadSheet = boxes.length && glassCheck();
+  for (const input of boxes) if (beadSheet) {
+    input.style.setProperty('--lg-check-sheet',beadSheet);
+    input.classList.add('lg-bead');
   }
   for (const input of scene.querySelectorAll('.lg-checkbox')) {
     listen(input,'change',()=>pop(input,.925));
@@ -497,7 +592,7 @@ function mount(scene, options) {
         time.textContent=now.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
       }
       toast.hidden=false;
-      pop(toast,.95);
+      pop(toast,.95,600);
       arm();
     }
     listen(toast,'mouseenter',()=>clearTimeout(timer));
@@ -545,29 +640,31 @@ function mount(scene, options) {
   listen(window,'blur',stop);
   listen(motion,'change',stop);
 
-  for (const button of scene.querySelectorAll('.lg-button')) {
+  for (const button of scene.querySelectorAll('.lg-button,.lg-checkbox')) {
     const lift = spring(0), x = spring(0), y = spring(0);
-    let press, hover = false;
+    let press, hover = false, pressedAt = 0, settling;
     function tick(dt) {
       poseChanged = true;
       if (button.parentElement.classList.contains('lg-expanded')) { reset(); return false; }
       const settle = dt / durationScale;
       const follow = press ? dt : settle;
-      const moving = [advance(lift,settle,30,.57),advance(x,follow,25,.55),advance(y,follow,25,.55)].some(Boolean);
-      const height = Math.max(0,lift.value);
+      const moving = [advance(lift,settle,28,.9),advance(x,follow,25,.55),advance(y,follow,25,.55)].some(Boolean);
+      // Below zero is the hover rise, above zero the press.
+      const height = lift.value;
       if (!moving && height === 0) { reset(); return false; }
       if (!button.offsetWidth || !button.offsetHeight) { reset(); return false; }
-      const sx = 1 + (10*height+Math.abs(x.value)*.62)/button.offsetWidth;
-      const sy = 1 + (8*height+Math.abs(y.value)*.62)/button.offsetHeight;
+      // Pressing sinks the button in a touch; pulling still stretches it.
+      const sx = 1 - .035*height + Math.abs(x.value)*.62/button.offsetWidth;
+      const sy = 1 - .035*height + Math.abs(y.value)*.62/button.offsetHeight;
       button.style.setProperty('--lg-move',x.value+'px '+y.value+'px');
       button.style.setProperty('--lg-size',sx+' '+sy);
       button.style.setProperty('--lg-lift',height);
-      lifts.set(button,height);
       return moving;
     }
     function reset() {
       press = null;
       hover = false;
+      clearTimeout(settling);
       for (const s of [lift,x,y]) s.value = s.target = s.velocity = 0;
       lifts.delete(button);
       for (const key of ['--lg-move','--lg-size','--lg-lift']) button.style.removeProperty(key);
@@ -575,7 +672,7 @@ function mount(scene, options) {
     cleanups.push(reset);
     function target() {
       if (motion.matches) return;
-      lift.target = press ? 1 : hover ? .47 : 0;
+      lift.target = press ? 1 : hover ? -.9 : 0;
       wake(tick);
     }
     listen(button,'pointerenter', e => {
@@ -585,6 +682,8 @@ function mount(scene, options) {
     listen(button,'pointerdown', e => {
       if (!e.isPrimary || e.button || button.disabled || motion.matches) return;
       press = e;
+      pressedAt = performance.now();
+      clearTimeout(settling);
       target();
     });
     listen(window,'pointermove', e => {
@@ -598,20 +697,24 @@ function mount(scene, options) {
     function release(e) {
       if (!press || e.pointerId !== press.pointerId) return;
       press = null;
-      if (lift.value < .65) lift.velocity += 35;
       x.target = y.target = 0;
-      target();
+      // A quick tap still finishes its swell before settling, as one motion.
+      clearTimeout(settling);
+      settling = setTimeout(target, Math.max(0, 90*durationScale-(performance.now()-pressedAt)));
     }
     listen(window,'pointerup',release);
     listen(window,'pointercancel',release);
     listen(button,'click',e => {
-      if (e.detail === 0 && !motion.matches) { lift.velocity = 48; target(); }
+      if (e.detail !== 0 || motion.matches) return;
+      lift.target = 1; wake(tick);
+      clearTimeout(settling);
+      settling = setTimeout(target, 90*durationScale);
     });
   }
 
   for (const el of [...lists,...sliders,...switches]) {
     const tabs = lists.includes(el), toggle = switches.includes(el);
-    const lens = tabs ? createTabLens(el) : createLens(el);
+    const lens = tabs ? createTabLens(el, scene, words) : createLens(el);
     lenses.push(lens);
     const selected = () => el.querySelector('[aria-selected=true]');
     const center = tab => tab.offsetLeft+tab.offsetWidth/2;
@@ -653,7 +756,12 @@ function mount(scene, options) {
       const w = (base+(tabs ? 13 : toggle ? 17 : 40)*open.value)*(1+stretch);
       const h = (height+(tabs ? 14 : toggle ? 12 : 20)*open.value)/Math.pow(1+stretch,.8);
       if (tabs) poseChanged = true;
-      lens.draw(position.value,w,h,amount);
+      // The lens never leaves its control: it stays inside the tab track and the
+      // switch, and on a slider it keeps the handle's height.
+      const fitH = Math.min(h, tabs ? el.clientHeight-4 : toggle ? el.clientHeight-2 : 26);
+      const fitW = Math.min(w, el.clientWidth-4, tabs ? Infinity : toggle ? 38 : 68);
+      if (tabs && !dragged) lens.draw(position.value,tabWidth.value+8*amount,el.clientHeight-8+4*amount,amount,true);
+      else lens.draw(clamp(position.value, fitW/2+1, el.clientWidth-fitW/2-1),fitW,fitH,amount);
       return sliding || resizing || changing || deforming || waiting;
     }
     function reveal(ms) {
@@ -678,7 +786,7 @@ function mount(scene, options) {
       // Keep the previous position visible until the first spring frame.
       if (!motion.matches && !el.classList.contains('lg-open')) {
         open.value = .006;
-        lens.draw(position.value,tabWidth.value,el.clientHeight-8,open.value);
+        lens.draw(position.value,tabWidth.value,el.clientHeight-8,open.value,true);
       }
       reveal(450);
     });
@@ -755,6 +863,7 @@ function mount(scene, options) {
       dismissers.forEach(close=>close());
       stop();
       lenses.forEach(lens => lens.destroy());
+      widths.disconnect();
       counters.forEach(output => {
         delete output.dataset.lgLast;
         output.textContent = output.value;
@@ -771,5 +880,5 @@ function mount(scene, options) {
 }
 const api = Object.freeze({ mount });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
-else globalThis.VitrumUI = globalThis.LiquidGlassUI = api;
+else globalThis.AtmospherUI = globalThis.LiquidGlassUI = api;
 })(typeof module !== 'undefined' && module.exports ? require('./liquid-glass-dom.js') : globalThis.LiquidGlassDOM);

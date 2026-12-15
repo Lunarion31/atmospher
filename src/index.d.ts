@@ -6,7 +6,7 @@ export interface Material {
   readonly rounding:number;
   readonly gap:number;
 }
-export type Settings = Record<'ior'|'thick'|'round'|'profile'|'gap'|'disp'|'frost'|'refl'|'key'|'keySize'|'absorb'|'sun'|'shadows'|'sunSize'|'sunH'|'merge'|'spectrum'|'edge'|'bounces', number>;
+export type Settings = Record<'ior'|'thick'|'round'|'profile'|'gap'|'disp'|'frost'|'refl'|'key'|'keySize'|'absorb'|'sun'|'shadows'|'sunSize'|'sunH'|'merge'|'spectrum'|'edge'|'bounces'|'sharp'|'rim', number>;
 export type OpticalSettings = Partial<Settings> & { abbe?: number };
 export function dispersionIndices(nd:number,abbe:number):[number,number,number];
 export interface Shape {
@@ -23,6 +23,8 @@ export type BackdropRead = (request:BackdropRequest) => TexImageSource | Promise
 export interface BackdropSource { live?:boolean; read:BackdropRead }
 export interface MountOptions {
   settings?:OpticalSettings; onError?:(error:unknown)=>void;
+  /** Render finer than the screen for smoother edges (2 costs about four times the pixels). */
+  supersample?:number;
   /** Defaults to a snapshot of the backdrop, or its pixels for a <canvas data-backdrop>. */
   source?:BackdropSource | BackdropRead;
 }

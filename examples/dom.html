@@ -2,8 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Atmosphere · Vitrum</title>
-<link rel="icon" href="assets/vitrum.svg" type="image/svg+xml">
+<title>Atmosphēr</title>
+<link rel="icon" href="assets/atmospher.svg" type="image/svg+xml">
 <style>
 * {box-sizing:border-box}
 body {margin:0;background:#142531;color:white;font:500 16px system-ui}
@@ -77,6 +77,6 @@ heart.onclick = () => {
   if (favorites.has(i)) favorites.delete(i); else favorites.add(i);
   heart.setAttribute('aria-pressed', favorites.has(i));
 };
-const scene = VitrumDOM.mount(document.querySelector('main'));
+const scene = AtmospherDOM.mount(document.querySelector('main'));
 </script>
 </html>

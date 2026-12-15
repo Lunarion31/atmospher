@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bending labels</title>
+<link rel="icon" href="assets/atmospher.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../src/liquid-glass-ui.css">
+<style>
+  body{margin:0;background:#121315;color:#eee;font:600 17px -apple-system,system-ui,sans-serif}
+  .lg-scene{position:relative;isolation:isolate;min-height:100svh;display:grid;place-items:center}
+  [data-backdrop]{position:absolute;inset:0;background:#121315}
+  .fg{position:relative;z-index:2}
+  .lg-tabs{height:64px;width:min(420px,92vw);background:#252628}
+  .lg-tabs button{font-size:22px}
+</style>
+<section class="lg-scene">
+  <div data-backdrop></div>
+  <div class="fg">
+    <div class="lg-tabs" aria-label="Range">
+      <button aria-controls="day">Day</button><button aria-controls="week">Week</button><button aria-controls="month">Month</button>
+    </div>
+    <div hidden><div id="day"></div><div id="week"></div><div id="month"></div></div>
+  </div>
+</section>
+<script src="../src/liquid-glass.js"></script>
+<script src="../src/liquid-glass-dom.js"></script>
+<script src="../src/liquid-glass-ui.js"></script>
+<script>AtmospherUI.mount(document.querySelector('.lg-scene'), { bendLabels: true, supersample: 2, settings: { disp: 0.04, spectrum: 10, sharp: 1, rim: 0.4 } });</script>
+</html>
