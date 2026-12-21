@@ -101,16 +101,19 @@ struct Backdrop {
 // SwiftUI layers have no public mipmap chain. Sample the projected footprint
 // directly, using a wider disk for frost and screen-space reflections.
 
-float3 filtered(Backdrop src,float2 p,float radius,bool physical) {
+// With a turn, read only every fourth point, starting there. Samples that get averaged
+// together can split the disk between them.
+float3 filtered(Backdrop src,float2 p,float radius,bool physical,int turn=-1) {
     float3 sum=0;
     int count=radius>1.5f ? 16 : 5;
-    for(int i=0;i<count;i++){
+    int step=turn<0 ? 1 : 4;
+    for(int i=max(turn,0);i<count;i+=step){
         float a=i*2.399963f;
         float2 offset=float2(cos(a),sin(a))*sqrt((i+.5f)/count)*radius;
         float3 rgb=float3(src.sample(p+offset).rgb);
         sum+=physical ? linearRGB(rgb) : rgb;
     }
-    return sum/float(count);
+    return sum*float(step)/float(count);
 }
 
 // Each row is center.xy, half-size.xy, radius, thickness, bevel, gap,
@@ -156,7 +159,8 @@ half4 shade(float2 p,Backdrop src,device const float *rows,int count,float pixel
             float3 normal=g.normal(q,g.distanceAt(q),pixel);
             for(int c=0;c<3;c++){
                 Ray r=trace(g,q,normal,indices[c],pixel);
-                float value=filtered(src,r.uv,r.sky ? 32*pixel : radius,physical)[c];
+                float value=r.sky ? filtered(src,r.uv,32*pixel,physical,samples>1 ? i%4 : -1)[c]
+                                  : filtered(src,r.uv,radius,physical)[c];
                 value*=exp(-sigma[c]*r.path);
                 if(physical) value*=r.exitCos<0 ? 0 : 1-fresnel(r.exitCos,indices[c],true);
                 col[c]+=value;
