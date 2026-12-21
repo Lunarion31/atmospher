@@ -106,7 +106,7 @@ float sdBox(vec2 p, vec2 b, float r, float n) {
   r = min(r, min(b.x, b.y));
   vec2 q = abs(p) - b + r;
   vec2 m = max(q, 0.0);
-  float len = pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
+  float len = n == 2.0 ? length(m) : pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
   return len + min(max(q.x, q.y), 0.0) - r;
 }
 float sdI(vec2 p, int i) { return sdBox(p - uBox[i].xy, uBox[i].zw, uShp[i].x, uShp[i].y); }
@@ -448,11 +448,15 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   float dpx = scene(p);
   if (uDebug == 3) { o = vec4(pageLight(p, 1.0) * 0.5, 1.0); return; }   // the traced sunlight alone
-  vec3 outside = rolloff(tap(p, 0.0) * pageLight(p, 1.0));
-  if (uPhysical) outside = displayLight(outside);
   float aa = uSharp == 1 ? 0.7 : 0.75 * uDpr;   // device px: a crisp outline is about one pixel wide
   float mask = 1.0 - smoothstep(-aa, aa, dpx);
-  if (mask <= 0.0) { o = uOverlay ? vec4(0.0) : vec4(outside, 1.0); return; }
+  if (uOverlay && mask <= 0.0) { o = vec4(0.0); return; }
+  vec3 outside = vec3(0.0);
+  if (!uOverlay) {
+    outside = rolloff(tap(p, 0.0) * pageLight(p, 1.0));
+    if (uPhysical) outside = displayLight(outside);
+    if (mask <= 0.0) { o = vec4(outside, 1.0); return; }
+  }
 
   Glass G = glassAt(p);
   vec3 N = topN(p, dpx, G);
@@ -465,7 +469,10 @@ void main() {
   // screen derivatives: at the edge the pixels outside skip this work, and derivatives taken
   // there are garbage (a dotted flicker along the rim as the glass moves).
   float spread = 1.0;
-  {
+  // The flat middle of a slab: the view goes straight down and every colour lands on the same
+  // spot, so one reading of the page gives the full answer.
+  bool level = dpx < -max(G.b + 2.0, 1.5 * uDpr + 1.0);
+  if (!level) {
     float t0 = 0.0; vec2 l0, l1, l2;
     inside(entry, refract(I, N, 1.0 / uIor), G, uIor, 1.0, t0, l0);
     vec2 px1 = p + vec2(1.0, 0.0), px2 = p + vec2(0.0, 1.0);
@@ -487,8 +494,16 @@ void main() {
   float footprint = max(1.0, spread * inversesqrt(float(samples)));
   vec3 col = vec3(0.0);
   float tir = 0.0;
+  if (level) {
+    samples = 1;
+    vec3 bg = soft(p, max(max(G.softness, uFrost), uSharp == 1 ? 0.0 : 0.25)) * pageLight(p, 1.0);
+    if (uPhysical) {
+      vec3 F = vec3(fresnel(1.0, uIndices[0]), fresnel(1.0, uIndices[1]), fresnel(1.0, uIndices[2]));
+      col = mix(bg * transmission(G, G.T) * (1.0 - F), env(vec3(0.0, 0.0, 1.0), p), F);
+    } else col = bg * exp(-uAbsorb * G.T / uDpr);
+  }
   for (int s = 0; s < 8; s++) {
-    if (s >= samples) break;
+    if (level || s >= samples) break;
     vec3 origin = entry, normal = N;
     if (samples > 1) {
       vec2 q = p + offsets[s]/8.0;
@@ -496,19 +511,23 @@ void main() {
       origin = vec3(q, G.gap + topH(d, G));
       normal = topN(q, d, G);
     }
+    vec3 mirrored = uPhysical ? env(reflect(I,normal),origin.xy) : vec3(0.0);
     if (uSpecN > 0) {
       // Trace several wavelengths across the spread and blend them into RGB, so a strongly bent
       // rim fans out into a smooth fringe instead of three separate red, green and blue copies.
-      for (int k = 0; k < 12; k++) {
+      // Neighbouring samples take turns: each traces every second wavelength, starting one further
+      // along, and counts it that many times over. Together they still cover all of them evenly.
+      int turns = samples == 8 ? 2 : samples == 4 ? 2 : 1;
+      for (int k = s % turns; k < 12; k += turns) {
         if (k >= uSpecN) break;
         float w = uSpec[k].x;
         float ior = uPhysical ? (w < 0.0 ? mix(uIndices[1], uIndices[0], -w) : mix(uIndices[1], uIndices[2], w))
                               : uIor + w * uDisp;
         float t = 0.0; vec2 lc;
         vec3 transmitted = inside(origin, refract(I, normal, 1.0 / ior), G, ior, footprint, t, lc);
-        if (uPhysical) transmitted = mix(transmitted, env(reflect(I,normal),origin.xy), fresnel(normal.z,ior));
-        col += transmitted * uSpec[k].yzw;
-        tir += t / float(uSpecN);
+        if (uPhysical) transmitted = mix(transmitted, mirrored, fresnel(normal.z,ior));
+        col += transmitted * uSpec[k].yzw * float(turns);
+        tir += t * float(turns) / float(uSpecN);
       }
       continue;
     }
@@ -516,10 +535,7 @@ void main() {
       float ior = uPhysical ? uIndices[c] : uIor + (float(c) - 1.0) * uDisp;
       float t = 0.0; vec2 lc;
       float transmitted = inside(origin, refract(I, normal, 1.0 / ior), G, ior, footprint, t, lc)[c];
-      if (uPhysical) {
-        float reflected = env(reflect(I,normal),origin.xy)[c];
-        transmitted = mix(transmitted,reflected,fresnel(normal.z,ior));
-      }
+      if (uPhysical) transmitted = mix(transmitted,mirrored[c],fresnel(normal.z,ior));
       col[c] += transmitted;
       tir += t / 3.0;
     }
@@ -528,7 +544,7 @@ void main() {
   tir /= float(samples);
   // The line is only a few pixels wide, so average it over the pixel or it stair-steps.
   float line = 0.0;
-  if (uRim > 0.0) {
+  if (uRim > 0.0 && !level) {
     for (int s = 0; s < 8; s++) line += rimLight(p + offsets[s] / 8.0, G);
     line *= uRim / 8.0;
   }
@@ -559,6 +575,26 @@ function pixelRatio(width, height, device = globalThis.devicePixelRatio || 1) {
   return Math.min(device, 4, Math.max(2, budget));
 }
 
+// Boxes, in CSS px, that hold all the glass. Pieces whose boxes overlap share one, as do
+// pieces that merge, because they affect each other's shape.
+function areas(shapes, merge) {
+  const margin = 6 + merge * .25 * shapes.length, out = [];
+  for (const s of shapes) {
+    const hw = s.w / 2 * s.sx + margin, hh = s.h / 2 * s.sy + margin;
+    let area = { x0: s.x - hw, x1: s.x + hw, y0: s.y - hh, y1: s.y + hh, shapes: [s] };
+    for (let i = 0; i < out.length;) {
+      const a = out[i];
+      if (!merge && (a.x0 >= area.x1 || a.x1 <= area.x0 || a.y0 >= area.y1 || a.y1 <= area.y0)) { i++; continue; }
+      out.splice(i, 1);
+      area = { x0: Math.min(a.x0, area.x0), x1: Math.max(a.x1, area.x1), y0: Math.min(a.y0, area.y0),
+        y1: Math.max(a.y1, area.y1), shapes: [...a.shapes, ...area.shapes] };
+      i = 0;   // it grew, so it may now reach one already passed
+    }
+    out.push(area);
+  }
+  return out;
+}
+
 function create(cv, { overlay = false } = {}) {
   const gl = cv.getContext('webgl2', { antialias: false, alpha: overlay });
   if (!gl) throw new Error('Atmospher requires WebGL 2');
@@ -579,8 +615,7 @@ function create(cv, { overlay = false } = {}) {
   const view = program('void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }',
     COMMON + FS);
   const FULL = 'void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
-  const blur = program(FULL, BFS);
-  const beams = program(COMMON + CVS, 'precision highp float;\n' + CFS);
+  let blur, beams;   // built the first time sunlight is turned on
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   // The light map: sunlight reaching the page. Float if the GPU can render to it, else scaled into 8 bits.
@@ -651,12 +686,13 @@ function create(cv, { overlay = false } = {}) {
       hasBackground = true;
     }
     if (!hasBackground) throw new Error('Supply a background on first render');
-    shapes.forEach((s, i) => {
+    const load = list => list.forEach((s, i) => {
       boxArr.set([s.x * dpr, s.y * dpr, s.w / 2 * s.sx * dpr, s.h / 2 * s.sy * dpr], i * 4);
       shpArr.set([s.r * Math.min(s.sx, s.sy) * dpr, s.n, s.softness], i * 3);
       tintArr.set(s.tint, i * 4);
       optArr.set(s.opt || [1, 1, 1, 0], i * 4);
     });
+    load(shapes);
     const common = u => {
       gl.uniform2f(u.uRes, cv.width, cv.height);
       gl.uniform1i(u.uCount, shapes.length);
@@ -671,6 +707,8 @@ function create(cv, { overlay = false } = {}) {
     // 1. Light pass: trace a grid of sunbeams through the glass into the light map.
     const out = floatLm ? 1 : 0.25;
     if (P.sun > 0) {
+      blur ??= program(FULL, BFS);
+      beams ??= program(COMMON + CVS, 'precision highp float;\n' + CFS);
       if (lmW !== width || lmH !== height || !lightReady) {
         sizeLightMap();
         lightReady = true;
@@ -751,7 +789,23 @@ function create(cv, { overlay = false } = {}) {
     if (P.spectrum) gl.uniform4fv(view.u.uSpec, spectrumWeights(P.spectrum));
     gl.uniform1i(view.u.uDebug, debug);
     gl.uniform1i(view.u.uOverlay, overlay ? 1 : 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!overlay || debug) { gl.drawArrays(gl.TRIANGLES, 0, 3); return; }
+    // An overlay is empty away from the glass, so clear it and run the shader only around each
+    // piece. Pieces that don't touch are drawn on their own, without testing against the rest.
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+    for (const area of areas(shapes, P.merge)) {
+      const x0 = Math.max(0, Math.floor(area.x0 * dpr)), x1 = Math.min(cv.width, Math.ceil(area.x1 * dpr));
+      const y0 = Math.max(0, Math.floor(area.y0 * dpr)), y1 = Math.min(cv.height, Math.ceil(area.y1 * dpr));
+      if (x1 <= x0 || y1 <= y0) continue;
+      load(area.shapes);
+      gl.uniform1i(view.u.uCount, area.shapes.length);
+      gl.uniform4fv(view.u.uBox, boxArr); gl.uniform3fv(view.u.uShp, shpArr);
+      gl.uniform4fv(view.u.uTintC, tintArr); gl.uniform4fv(view.u.uOpt, optArr);
+      gl.scissor(x0, cv.height - y1, x1 - x0, y1 - y0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.disable(gl.SCISSOR_TEST);
   }
   let lightReady = false;
 
@@ -759,7 +813,7 @@ function create(cv, { overlay = false } = {}) {
     if (disposed) return;
     disposed = true;
     gl.useProgram(null);
-    for (const {p} of [view, blur, beams]) gl.deleteProgram(p);
+    for (const built of [view, blur, beams]) if (built) gl.deleteProgram(built.p);
     for (const t of [tex, lmTex, lmTmp, lmBlur]) gl.deleteTexture(t);
     for (const fb of [lmFb, tmpFb, blurFb, msFb]) gl.deleteFramebuffer(fb);
     gl.deleteRenderbuffer(msRb);

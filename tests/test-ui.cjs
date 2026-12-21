@@ -20,9 +20,14 @@ const path = require('node:path');
       };
       const gl = WebGL2RenderingContext.prototype;
       const upload = gl.uniform4fv;
+      const use = gl.useProgram;
+      let first = false;
+      gl.useProgram = function(program) { first = true; return use.call(this, program); };
       gl.uniform4fv = function(location, values, ...rest) {
-        // The first shape is Reset. Record its half-width from uBox.
-        if (values[2] > 10) widths.push(values[2]);
+        // Each frame first uploads every shape, starting with Reset, then separate
+        // pieces one at a time. Record Reset's half-width from that first uBox.
+        if (first) widths.push(values[2]);
+        first = false;
         return upload.call(this, location, values, ...rest);
       };
     });
