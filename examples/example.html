@@ -1,8 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vitrum · Materials</title>
-<link rel="icon" href="assets/vitrum.svg" type="image/svg+xml">
+<title>Atmosphēr · Materials</title>
+<link rel="icon" href="assets/atmospher.svg" type="image/svg+xml">
 <style>
   body { margin:0; background:#526377; color:white; font:600 16px system-ui }
   canvas { display:block; width:100vw; height:100dvh }
@@ -20,7 +20,7 @@
 <script src="../src/liquid-glass.js"></script>
 <script>
 const canvas = document.querySelector('canvas');
-const glass = Vitrum.create(canvas);
+const glass = Atmospher.create(canvas);
 const buttons = [...document.querySelectorAll('button')];
 const image = new Image();
 let selected = 'red';
@@ -32,7 +32,7 @@ function draw() {
     const active = name === selected;
     button.setAttribute('aria-pressed', active);
     return { x: rect.x + rect.width / 2, y: cy, w: active ? 96 : 78,
-             material: Vitrum.materials[name] };
+             material: Atmospher.materials[name] };
   });
   glass.render({ background: image, shapes, sunPos: [cx, 0] });
 }

@@ -12,7 +12,7 @@ test('lab and library share immutable optical defaults', () => {
   assert.deepEqual(defaults, {
     ior: 1.5, thick: 34, round: 48, profile: 3.2, gap: 14, disp: 0.012,
     frost: 0, refl: 1, key: 0, keySize: 12, absorb: 0.002, sun: 0,
-    shadows: 1, sunSize: 1, sunH: 1600, merge: 0
+    shadows: 1, sunSize: 1, sunH: 1600, merge: 0, spectrum: 0, edge: 0, bounces: 5, sharp: 0, rim: 0
   });
   assert.ok(Object.isFrozen(defaults) && parameters.every(Object.isFrozen));
 });

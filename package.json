@@ -1,5 +1,5 @@
 {
-  "name": "vitrum",
+  "name": "atmospher",
   "version": "0.4.0",
   "private": true,
   "main": "src/liquid-glass.js",
@@ -24,11 +24,12 @@
     "test:design": "node tests/test-design.cjs",
     "test:library": "node tests/test-library.cjs",
     "test:controls": "node tests/test-controls.cjs",
-    "verify": "npm test && npm run test:design && npm run test:controls && npm run test:ui && npm run test:dom && npm run test:library",
-    "release": "npm run verify && node scripts/release.cjs"
+    "verify": "npm test && npm run test:design && npm run test:controls && npm run test:ui && npm run test:dom && npm run test:library && npm run test:home",
+    "release": "npm run verify && node scripts/release.cjs",
+    "test:home": "node tests/test-home.cjs"
   },
   "types": "./src/index.d.ts",
-  "description": "Vitrum controls for native HTML and React with a shared WebGL 2 renderer.",
+  "description": "Atmospher controls for native HTML and React with a shared WebGL 2 renderer.",
   "peerDependencies": {
     "react": ">=18"
   },

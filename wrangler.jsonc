@@ -1,0 +1,7 @@
+// Static site for atmospher.dev. Build the folder with scripts/site.sh, then: npx wrangler deploy
+{
+  "name": "atmospher",
+  "compatibility_date": "2026-12-14",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "atmospher.dev", "custom_domain": true }]
+}

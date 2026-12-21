@@ -23,12 +23,12 @@ const {pathToFileURL}=require('node:url');
       assert.match(await p.textContent('code'),/GlassScene/);
       if(key==='card'){
         const toggle=p.getByRole('switch',{name:'Frost'});
-        assert.ok(await toggle.isChecked());
+        assert.ok(!await toggle.isChecked());
         await toggle.click();
-        assert.equal(await p.locator('.lg-card[data-frost=false]').count(),2);
-        assert.match(await p.textContent('code'),/frost=\{false\}/);
-        await toggle.press('Space');
         assert.equal(await p.locator('.lg-card[data-frost=true]').count(),2);
+        assert.match(await p.textContent('code'),/ frost[ >]/);
+        await toggle.press('Space');
+        assert.equal(await p.locator('.lg-card[data-frost=false]').count(),2);
         assert.equal(await p.locator('.lg-card[data-glass=ice]').count(),2);
         assert.equal((await p.textContent('code')).match(/<GlassCard /g)?.length,2);
       }

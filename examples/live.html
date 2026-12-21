@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atmosphēr · Glass over a live page</title>
+<link rel="icon" href="assets/atmospher.svg">
+<style>
+  body{margin:0;color:#fff;font:600 17px/1.6 system-ui,sans-serif;background:repeating-linear-gradient(90deg,#ffffff3d 0 2px,#0000 2px 44px),repeating-linear-gradient(#ffffff3d 0 2px,#0000 2px 44px),linear-gradient(#14305a,#5b3f7d 50%,#a8566c)}
+  main{max-width:820px;margin:0 auto;padding:40px 24px 60vh}
+  h1{font-size:clamp(44px,9vw,92px);line-height:1;letter-spacing:-.05em;margin:0 0 24px}
+  h2{font-size:clamp(34px,6vw,60px);letter-spacing:-.04em;margin:60px 0 10px}
+  .bar{height:46px;border-radius:12px;margin:26px 0}
+  canvas{width:100%;height:220px;display:block;border-radius:20px;background:#0b1830}
+  #glass{position:fixed;left:calc(50% - 190px);top:150px;width:380px;height:190px;border-radius:40px;background:#ffffff0d;cursor:grab;touch-action:none;display:grid;place-items:center;text-shadow:0 1px 6px #0008;user-select:none}
+  #row{position:fixed;left:50%;translate:-50% 0;top:380px;display:flex;gap:16px;cursor:grab;touch-action:none;width:max-content}
+  #row button{height:66px;border:0;border-radius:99px;color:#fff;font:600 17px system-ui;cursor:inherit;background-color:transparent;text-shadow:0 1px 5px #0006;padding:0}
+  #row .icon{width:66px}
+  #row .wide{width:259px}
+  #note{position:fixed;left:16px;bottom:14px;background:#08101cdd;border-radius:10px;padding:8px 12px;font-size:13px}
+</style>
+<main>
+  <h1>This is a real page.</h1>
+  <p>Scroll, or drag the glass around. Nothing here was handed to it: it bends whatever happens to be behind it, including this text and the moving canvas below.</p>
+  <div class="bar" style="background:#ffd166"></div>
+  <canvas id="c"></canvas>
+  <h2>Keep scrolling</h2>
+  <p>Text, lines and colour blocks all pass under the edge and curve as they go.</p>
+  <div class="bar" style="background:#7fe3ff"></div>
+  <h2>Atmosphēr</h2>
+  <p>The same edge shape and light bending as the flat glass controls.</p>
+  <div class="bar" style="background:#ff6b8b"></div>
+</main>
+<div id="glass">Drag me</div>
+<div id="row"><button class="icon" aria-label="Code">&lt;/&gt;</button><button class="wide">Explore components →</button><button class="icon" aria-label="Favorite">♡</button></div>
+<div id="note"></div>
+<script src="../src/liquid-glass.js"></script>
+<script src="../src/liquid-glass-dom.js"></script>
+<script src="../src/liquid-glass-ui.js"></script>
+<script>
+const glass = document.getElementById('glass');
+const effect = AtmospherUI.live(glass);
+document.getElementById('note').textContent = effect.live ? 'Live glass is on' : 'This browser cannot bend the live page. Try Chrome or Helium.';
+const [code, explore, heart] = document.querySelectorAll('#row button');
+AtmospherUI.live(code, { finish: 'smoke', lens: true });
+AtmospherUI.live(explore, { finish: 'smoke' });
+AtmospherUI.live(heart, { finish: 'red', lens: true });
+const row = document.getElementById('row');
+let held;
+row.onpointerdown = e => { const r = row.getBoundingClientRect(); held = [e.clientX - r.left - r.width / 2, e.clientY - r.top]; row.setPointerCapture(e.pointerId); };
+row.onpointermove = e => { if (held) Object.assign(row.style, { left: e.clientX - held[0] + 'px', top: e.clientY - held[1] + 'px' }); };
+row.onpointerup = row.onpointercancel = () => { held = null; };
+let grab;
+glass.onpointerdown = e => { grab = [e.clientX - glass.offsetLeft, e.clientY - glass.offsetTop]; glass.setPointerCapture(e.pointerId); };
+glass.onpointermove = e => { if (grab) Object.assign(glass.style, { left: e.clientX - grab[0] + 'px', top: e.clientY - grab[1] + 'px' }); };
+glass.onpointerup = glass.onpointercancel = () => { grab = null; };
+const c = document.getElementById('c'), g = c.getContext('2d');
+(function draw(t) {
+  if (c.width !== c.clientWidth) { c.width = c.clientWidth; c.height = c.clientHeight; }
+  g.clearRect(0, 0, c.width, c.height);
+  for (let i = 0; i < 9; i++) {
+    g.fillStyle = `hsl(${i * 40} 85% 65%)`;
+    g.beginPath();
+    g.arc((i * 97 + t / 18) % (c.width + 80) - 40, c.height / 2 + Math.sin(t / 700 + i) * 60, 30, 0, 7);
+    g.fill();
+  }
+  requestAnimationFrame(draw);
+})(0);
+</script>
+</html>

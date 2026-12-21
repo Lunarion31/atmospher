@@ -53,6 +53,26 @@ const path = require('node:path');
     const top = await crop();
     await updated(() => page.evaluate(() => article.scrollTop = 740));
     assert.ok(!(await crop()).equals(top));
+    // A canvas inside the backdrop shows its pixels, and an image that can't
+    // be fetched drops out without failing the scene.
+    await updated(() => page.evaluate(() => {
+      article.style.overflow = '';
+      article.innerHTML = '<canvas width="900" height="900" style="width:100%;height:100%;display:block"></canvas>' +
+        '<img src="http://127.0.0.1:9/missing.png" style="position:absolute;width:10px">';
+      const c = article.querySelector('canvas').getContext('2d');
+      c.fillStyle = '#00ff00'; c.fillRect(0, 0, 900, 900);
+    }));
+    assert.ok(await page.$('[data-glass-ready]'));
+    const green = await page.evaluate(async () => {
+      const src = AtmospherDOM.sources.snapshot();
+      const img = await src.read({ backdrop: article, scene: article.parentElement, width: 40, height: 40, dpr: 1 });
+      const c = document.createElement('canvas'); c.width = c.height = 40;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return [...g.getImageData(20, 20, 1, 1).data];
+    });
+    assert.ok(green[1] > 200 && green[0] < 60, 'canvas pixels in snapshot: ' + green);
+    await updated(() => page.evaluate(() => { article.innerHTML = ''; }));
+    errors.splice(0, errors.length, ...errors.filter(e => !/missing\.png|ERR_CONNECTION_REFUSED|Failed to load resource|Failed to fetch/.test(e)));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForSelector('[data-glass-ready]',{state:'detached',timeout:3000});
     assert.ok(await page.isHidden('canvas'));

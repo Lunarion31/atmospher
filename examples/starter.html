@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vitrum · Starter</title>
+<title>Atmosphēr · Starter</title>
 <link rel="stylesheet" href="../src/liquid-glass-ui.css">
 <style>
 body{margin:0;background:#071122}
@@ -15,8 +15,8 @@ label{display:flex;justify-content:space-between;align-items:center}
 <main class="lg-scene">
   <div data-backdrop aria-hidden="true"></div>
   <section class="lg-card" data-glass="smoke">
-    <h1>Vitrum</h1>
-    <label>Frost<input type="checkbox" role="switch" checked></label>
+    <h1>Atmosphēr</h1>
+    <label>Frost<input type="checkbox" role="switch"></label>
   </section>
 </main>
 <script src="../src/liquid-glass.js"></script>
@@ -24,7 +24,7 @@ label{display:flex;justify-content:space-between;align-items:center}
 <script src="../src/liquid-glass-ui.js"></script>
 <script>
 const scene = document.querySelector('main');
-const ui = VitrumUI.mount(scene);
+const ui = AtmospherUI.mount(scene);
 scene.querySelector('input').onchange = event => {
   scene.querySelector('.lg-card').dataset.frost = String(event.target.checked);
 };

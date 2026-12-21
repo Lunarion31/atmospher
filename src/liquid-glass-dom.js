@@ -1,18 +1,62 @@
-// Optional HTML adapter for Vitrum. One renderer per scene.
+// Optional HTML adapter for Atmospher. One renderer per scene.
 (function (glass) {
 'use strict';
 
+// Inline an image as a data URL. Resolves to null when the image can't be
+// fetched (for example a cross-origin URL without CORS), so one bad asset
+// drops out of the snapshot instead of failing the whole scene.
 async function inlineImage(url) {
   if (url.startsWith('data:')) return url;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Cannot load glass backdrop image');
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch { return null; }
+}
+
+// Pixels a <canvas> or <video> shows right now, as a data URL. Tainted or
+// empty media gives null.
+function mediaFrame(node) {
+  try {
+    if (node instanceof HTMLCanvasElement) return node.width && node.height ? node.toDataURL() : null;
+    if (!node.videoWidth || node.readyState < 2) return null;
+    const c = document.createElement('canvas');
+    c.width = node.videoWidth; c.height = node.videoHeight;
+    c.getContext('2d').drawImage(node, 0, 0);
+    return c.toDataURL();
+  } catch { return null; }
+}
+
+// Browser default styles per element type, read from a blank frame. A copied
+// property can be left out when it equals both this default and the parent's
+// value: the copy then ends up with the same value whether the property
+// inherits or not.
+const defaultStyles = new Map();
+let defaultFrame;
+function defaults(node) {
+  const key = node.namespaceURI + ' ' + node.localName;
+  if (defaultStyles.has(key)) return defaultStyles.get(key);
+  if (!defaultFrame?.isConnected) {
+    defaultFrame = document.createElement('iframe');
+    defaultFrame.setAttribute('aria-hidden', 'true');
+    defaultFrame.tabIndex = -1;
+    defaultFrame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+    document.documentElement.append(defaultFrame);
+  }
+  const doc = defaultFrame.contentDocument;
+  const el = doc.createElementNS(node.namespaceURI, node.localName);
+  doc.body.append(el);
+  const css = doc.defaultView.getComputedStyle(el), values = {};
+  for (const name of css) values[name] = css.getPropertyValue(name);
+  el.remove();
+  defaultStyles.set(key, values);
+  return values;
 }
 
 // Give the browser a self-contained copy of the styled subtree to rasterize.
@@ -33,20 +77,25 @@ async function capture(root, width, height, dpr) {
     if (!assets.has(url)) assets.set(url, inlineImage(url));
     return assets.get(url);
   }
-  function copy(node, parent) {
+  function copy(node, parent, parentStyle) {
     if (node.nodeType === 3) { parent.append(node.data); return; }
-    if (node.nodeType !== 1 || node.matches('script,style,link,iframe,object,embed,source')) return;
+    if (node.nodeType !== 1 || node.matches('script,style,link,iframe,object,embed,source,track')) return;
     const css = getComputedStyle(node);
     if (css.display === 'none') return;
-    const el = xml.importNode(node, false);
+    const media = node instanceof HTMLCanvasElement || node instanceof HTMLVideoElement;
+    // A canvas or video can't be serialized; stand in a still of its frame.
+    const el = media ? xml.createElementNS('http://www.w3.org/1999/xhtml', 'img') : xml.importNode(node, false);
     for (const attr of [...el.attributes]) {
-      if (/^(on|src|href|style|xlink:href)/i.test(attr.name)) el.removeAttribute(attr.name);
+      if (/^(on|src|srcset|href|style|xlink:href|poster)/i.test(attr.name)) el.removeAttribute(attr.name);
     }
     parent.append(el);
-    const rules = [];
+    const base = node === root ? null : defaults(node);
+    const rules = [], style = {};
     for (const key of css) {
       if (/^(--|animation|transition|pointer-events|cursor|will-change)/.test(key)) continue;
-      rules.push(key + ':' + css.getPropertyValue(key));
+      const value = style[key] = css.getPropertyValue(key);
+      if (base && base[key] === value && parentStyle?.[key] === value) continue;
+      rules.push(key + ':' + value);
     }
     el.setAttribute('style', rules.join(';'));
     if (node === root) {
@@ -58,18 +107,28 @@ async function capture(root, width, height, dpr) {
     if (node !== root && (scroller.scrollLeft || scroller.scrollTop) && css.position !== 'fixed') {
       el.style.translate = -scroller.scrollLeft + 'px ' + -scroller.scrollTop + 'px';
     }
+    if (media) {
+      const frame = mediaFrame(node);
+      if (frame) el.setAttribute('src', frame);
+      if (node instanceof HTMLVideoElement) el.style.objectFit = css.objectFit || 'contain';
+      return;
+    }
     if (node instanceof HTMLImageElement && (node.currentSrc || node.src)) {
-      pending.push(asset(node.currentSrc || node.src).then(src => el.setAttribute('src', src)));
+      pending.push(asset(node.currentSrc || node.src).then(src => { if (src) el.setAttribute('src', src); }));
     }
     const bg = css.backgroundImage;
     const urls = [...bg.matchAll(/url\("([^"]+)"\)/g)];
     if (urls.length) pending.push(Promise.all(urls.map(m => asset(m[1]))).then(data => {
       let i = 0;
-      el.style.backgroundImage = bg.replace(/url\("([^"]+)"\)/g, () => 'url("' + data[i++] + '")');
+      // A layer that failed to load becomes transparent; the others stay.
+      el.style.backgroundImage = bg.replace(/url\("([^"]+)"\)/g, () => {
+        const src = data[i++];
+        return src ? 'url("' + src + '")' : 'linear-gradient(transparent,transparent)';
+      });
     }));
-    for (const child of node.childNodes) copy(child, el);
+    for (const child of node.childNodes) copy(child, el, style);
   }
-  copy(root, box);
+  copy(root, box, null);
   await Promise.all(pending);
   const image = new Image();
   image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
@@ -77,9 +136,18 @@ async function capture(root, width, height, dpr) {
   return image;
 }
 
-function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = console.warn } = {}) {
+// Backdrop sources. Each returns pixels for the renderer: { live } sources
+// are read on every draw, others only when the backdrop changes.
+const sources = Object.freeze({
+  snapshot: () => ({ live: false, read: ({ backdrop, width, height, dpr }) => capture(backdrop, width, height, dpr) }),
+  canvas: () => ({ live: true, read: ({ backdrop }) => backdrop }),
+});
+
+function mount(scene, { lifts, foreground, surfaces, source, ink, supersample = 1, settings = {}, onError = console.warn } = {}) {
   const backdrop = scene.querySelector(':scope > [data-backdrop]');
   if (!backdrop) throw new Error('Expected a direct child with data-backdrop');
+  source ??= backdrop instanceof HTMLCanvasElement ? sources.canvas() : sources.snapshot();
+  if (typeof source === 'function') source = { live: false, read: source };
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
@@ -87,6 +155,34 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let renderer, frame, busy = false, dirty = true, queued = false, disposed = false;
   let controls = [], lastView;
+  // `ink` returns text to paint onto the backdrop for this frame, so the glass
+  // bends it like anything else behind it. The plain backdrop is kept aside.
+  let plain, inked = false, sheet;
+  function paint(words, dpr) {
+    sheet ??= document.createElement('canvas');
+    const w = Math.round(scene.clientWidth * dpr), h = Math.round(scene.clientHeight * dpr);
+    if (sheet.width !== w || sheet.height !== h) { sheet.width = w; sheet.height = h; }
+    const g = sheet.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(plain, 0, 0, w, h);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const word of words) {
+      if (word.text === undefined) {
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.fillStyle = word.color;
+        g.beginPath();
+        g.roundRect(word.x, word.y, word.w, word.h, word.r);
+        g.fill();
+        continue;
+      }
+      g.setTransform(dpr * word.scale, 0, 0, dpr * word.scale, dpr * word.x, dpr * word.y);
+      g.font = word.font;
+      g.fillStyle = word.color;
+      g.fillText(word.text, 0, 0);
+    }
+    return sheet;
+  }
   // Follow moving surfaces using the cached backdrop. Draw once more when
   // motion ends so the canvas and the DOM settle at exactly the same bounds.
   const moving = new Set();
@@ -121,29 +217,39 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
     busy = true;
     try {
       renderer ??= glass.create(canvas, { overlay: true });
-      const dpr = glass.pixelRatio(scene.clientWidth, scene.clientHeight);
+      // Supersampling draws the glass and its backdrop finer than the screen
+      // and lets the browser scale it down, which smooths stair-stepped edges.
+      // Capped so neither side of the canvas passes 4096 pixels.
+      const screen = glass.pixelRatio(scene.clientWidth, scene.clientHeight);
+      const dpr = Math.max(screen, Math.min(screen * supersample, 4096 / Math.max(scene.clientWidth, scene.clientHeight)));
       let background;
-      // A full-scene canvas can supply its pixels directly on every redraw.
-      if (backdrop instanceof HTMLCanvasElement) {
-        background = backdrop;
+      // A live source (such as a full-scene canvas) supplies pixels on
+      // every redraw; others only when the backdrop has changed.
+      if (source.live || dirty) {
         dirty = false;
-      } else if (dirty) {
-        dirty = false;
-        background = await capture(backdrop, scene.clientWidth, scene.clientHeight, dpr);
+        background = await source.read({ backdrop, scene, width: scene.clientWidth, height: scene.clientHeight, dpr });
         if (disposed || motion.matches) return fallback();
+        plain = background;
       }
+      const words = ink?.() || [];
+      if (plain && words.length) { background = paint(words, dpr); inked = true; }
+      else if (plain && inked) { background = plain; inked = false; }
       const bounds = scene.getBoundingClientRect();
       const shapes = [];
       for (const el of controls) {
         const mapped = surfaces?.get(el);
         if (mapped === null) continue;
         const surface = mapped || el;
-        const rect = surface.getBoundingClientRect();
+        let rect = surface.getBoundingClientRect();
+        // Only a slider's 12px track is glass, not its whole touch area.
+        const track = surface.matches('.lg-slider');
+        if (track && rect.width > 50) rect = { left: rect.left + 19, width: rect.width - 38,
+          top: rect.top + rect.height/2 - 7, height: 14 };
         const css = getComputedStyle(surface);
         if (!rect.width || !rect.height || css.visibility === 'hidden') continue;
         const radius = css.borderTopLeftRadius;
         const half = Math.min(rect.width, rect.height) / 2;
-        const r = Math.min(half, parseFloat(radius) * (radius.endsWith('%') ? half / 50 : 1));
+        const r = track ? half : Math.min(half, parseFloat(radius) * (radius.endsWith('%') ? half / 50 : 1));
         const lift = lifts?.get(el) || 0;
         let material = glass.materials[el.dataset.glass] || glass.materials.clear;
         if (lift) {
@@ -158,18 +264,26 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
           mapped ? Number(css.getPropertyValue('--lg-expansion')) : 0;
         let softness = expansion*2.2;
         if (el.classList.contains('lg-card')) {
-          // A broad frosted face with a narrow, inward-bending rim.
+          // A flat slab with a narrow tapered edge, clear unless frost is asked for.
+          // Cards are large, so the edge is wide and deep enough to bend visibly.
           const bevel = Math.max(1, Math.min(half, r) * .95);
           material = { ...material,
             rounding:Math.min(material.rounding, bevel/(settings.round ?? glass.defaults.round)),
-            thickness:material.thickness*.94, gap:material.gap*1.5 };
-          softness = el.dataset.frost === 'false' ? 0 : 3.5;
+            thickness:material.thickness*1.3, gap:material.gap*3 };
+          softness = el.dataset.frost === 'true' ? 3.5 : 0;
         } else if (mapped?.classList.contains('lg-indicator')) {
           // Keep the full curved profile. Scale depth and clearance with
           // the moving lens so the backdrop bands follow its deformation.
           const scale = Math.min(1, half / 36);
           material = { ...material, thickness:material.thickness*scale, gap:material.gap*scale };
           softness = .65;
+          if (ink) {
+            // Words pass through this lens, so keep its face flat and bend
+            // only at a narrow rim, or they become unreadable.
+            material = { ...material, rounding:material.rounding*.26, thickness:material.thickness*.28,
+              gap:material.gap*.15 };
+            softness = 0;
+          }
         } else if (el.classList.contains('lg-checkbox')) {
           // Keep the bevel inside the small corners and scale the optical
           // path to the control so the rim doesn't fold over the center.
@@ -184,6 +298,23 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
             rounding:material.rounding + expansion*(bevel-material.rounding),
             thickness:material.thickness*(1-.32*expansion),
             gap:material.gap*(1-.30*expansion) };
+        }
+        if (el.matches('.lg-badge,.lg-toast,.lg-slider,.lg-button:not(.lg-icon)') || el.closest('.lg-dropdown,.lg-menu')) {
+          // Badges, text buttons, toasts, dropdowns and menus are flat slabs: clear across the face,
+          // bending at a tapered edge, with no frosting.
+          // While a panel is opening or closing it swells into a full lens, so
+          // the backdrop visibly warps, then settles flat.
+          const open = Math.min(1, Math.max(0, expansion));
+          let swell = 4*open*(1-open);
+          if (el.matches('.lg-toast')) {
+            // A toast arrives as a full lens and flattens as it lands.
+            const progress = el.getAnimations?.()[0]?.effect.getComputedTiming().progress;
+            swell = 1 - (progress ?? 1);
+          }
+          const flat = (rest) => rest + (1-rest)*swell;
+          material = { ...material, rounding:material.rounding*flat(.3), thickness:material.thickness*flat(.4),
+            gap:material.gap*flat(.6) };
+          softness = 0;
         }
         shapes.push({ softness, x: rect.left - bounds.left - scene.clientLeft + rect.width / 2,
           y: rect.top - bounds.top - scene.clientTop + rect.height / 2,
@@ -213,17 +344,17 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
     for (const el of controls) resize.observe(el);
     schedule(true);
   }
-  // Range inputs can change a large backdrop every frame. Keep the live
-  // HTML visible, then capture its final state after the input stream pauses.
+  // Range inputs can change a large backdrop every frame. Re-read it at a
+  // steady pace while the input moves, so the glass doesn't lag behind.
   let settleTimer, pendingCapture = false;
   function deferBackdrop() {
     if (disposed) return;
-    clearTimeout(settleTimer);
+    if (settleTimer) return;
     settleTimer = setTimeout(() => {
       settleTimer = undefined;
       if (pendingCapture) schedule(true);
       pendingCapture = false;
-    }, 150);
+    }, 40);
   }
   const changes = new MutationObserver(records => {
     records = records.filter(r => {
@@ -270,7 +401,7 @@ function mount(scene, { lifts, foreground, surfaces, settings = {}, onError = co
     }
   };
 }
-const api = Object.freeze({ mount });
+const api = Object.freeze({ mount, sources });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
-else globalThis.VitrumDOM = globalThis.LiquidGlassDOM = api;
+else globalThis.AtmospherDOM = globalThis.LiquidGlassDOM = api;
 })(typeof module !== 'undefined' && module.exports ? require('./liquid-glass.js') : globalThis.LiquidGlass);

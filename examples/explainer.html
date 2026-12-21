@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Atmosphēr glass works</title>
+<meta name="description" content="A scroll-through explainer of Atmosphēr's glass: shape, dome, refraction, internal reflection, dispersion and Fresnel, each step rendered live.">
+<link rel="icon" href="assets/atmospher.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../src/liquid-glass-ui.css">
+<link rel="stylesheet" href="library.css">
+<style>
+  /* Everything shared with the docs comes from library.css; this is only the explainer's own. */
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  :root{--stage:clamp(360px,56svh,480px)}
+  nav{position:sticky;top:20px;align-self:flex-start}
+  .demo{position:sticky;top:0;z-index:5;background:#fcfcfb;padding:16px 0}
+  .demo .stage{position:relative;height:var(--stage);touch-action:none}
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #gl{cursor:grab}
+  #gl.dragging{cursor:grabbing}
+  .step{min-height:52svh;padding:28px 0 44px;border-bottom:1px solid #e6e6e5;scroll-margin-top:calc(var(--stage) + 36px)}
+  .step:last-of-type{border:0}
+  .step h2{margin:0 0 12px}
+  .step p{margin:0 0 12px;max-width:64ch}
+  .panel{position:relative;isolation:isolate;overflow:hidden;margin-top:20px;max-width:520px;border-radius:24px;color:white;font-size:13px;font-weight:550}
+  .panel>[data-backdrop] img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%}
+  .panel>[data-backdrop]::after{content:"";position:absolute;inset:0;background:#163c6066}
+  .fields{position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:18px 22px;text-shadow:0 1px 4px #132741}
+  .line{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .line output{font-variant-numeric:tabular-nums}
+  .panel .lg-slider{width:100%}
+  .panel .lg-tabs{justify-self:start;max-width:100%}
+  .panel .lg-tabs button{padding:0 12px;font-size:14px}
+  .panel .note{margin:0;font-size:13px;color:white}
+  .tab-panel{display:none}
+  .links{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 40px}
+  .side{position:absolute;left:50%;translate:-50% 0;bottom:14px;width:min(380px,calc(100% - 28px));padding:10px 12px 6px;border-radius:14px;
+    background:#10182acc;border:1px solid #ffffff2e;backdrop-filter:blur(8px);pointer-events:none;transition:opacity .3s}
+  .side[hidden]{display:block;opacity:0}
+  .side .cap{font-size:12px;color:#c3cede;display:flex;justify-content:space-between}
+  .side svg{display:block;width:100%;height:auto;margin-top:4px;stroke:none}
+  .legend{position:absolute;right:16px;top:16px;font-size:12px;background:#10182acc;border:1px solid #ffffff2e;border-radius:10px;padding:7px 11px;max-width:240px;pointer-events:none}
+  .legend:empty{opacity:0}
+  .outline{position:absolute;border:1.5px dashed #ffffffd0;pointer-events:none;transition:opacity .3s}
+  @media (max-width:840px){
+    :root{--stage:44svh}
+    nav{position:static;align-self:stretch}
+    .demo{padding:8px 0}
+    .step{min-height:0}
+    .legend{display:none}
+    .side{width:min(260px,calc(100% - 20px));bottom:8px}
+  }
+</style>
+<header>
+  <div class="wrap">
+    <a class="brand" href="library.html#overview"><img src="assets/atmospher.svg" alt="">Atmosphēr</a>
+    <a class="lab" href="explainer.html" aria-current="page">How it works</a>
+    <a class="lab" href="index.html">Lab</a>
+    <a class="download" href="../dist/atmospher-0.4.0.tgz" download>Download</a>
+  </div>
+</header>
+<div class="wrap layout">
+  <nav aria-label="Steps">
+    <strong>How it works</strong>
+    <a href="#shape">The outline</a>
+    <a href="#dome">The shape of the top</a>
+    <a href="#bend">Bending the light</a>
+    <a href="#bounce">Light bouncing inside</a>
+    <a href="#color">Colour fringes</a>
+    <a href="#finish">Reflections and colour</a>
+    <a href="#all">All together</a>
+    <strong>Library</strong>
+    <a href="library.html#overview">Components</a>
+    <a href="index.html">Lab</a>
+    <a href="../index.html">Home</a>
+  </nav>
+  <main>
+    <h1>How the glass works</h1>
+    <p id="summary">Atmosphēr doesn't blur what's behind it. It works out how light would actually pass through a piece of glass and bends the background to match. Scroll to build it up one step at a time, and drag the glass around.</p>
+  <div class="demo"><div class="stage" id="stage">
+    <canvas id="gl" aria-label="Live glass rendering. Drag to move the glass." role="img"></canvas>
+    <div class="outline" id="outline"></div>
+    
+    <div class="legend" id="legend"></div>
+    <div class="side" id="side" hidden>
+      <div class="cap"><span id="sideTitle">Side view</span><span id="sideNote"></span></div>
+      <svg id="sideSvg" viewBox="0 0 400 150" aria-hidden="true"></svg>
+    </div>
+  </div></div>
+    <section class="step" id="shape" data-step="shape">
+      <h2>1. The outline</h2>
+      <p>Every piece starts as a rounded rectangle. Circles, pills and cards are all the same shape with different sizes and corners.</p>
+      <p>Light isn't bending yet, so the glass is invisible. The dashed line just shows where it is.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="line"><label for="c-w">Width</label><output data-for="w"></output></div><input class="lg-slider" id="c-w" type="range" data-key="w" min="120" max="520" step="any">
+        <div class="line"><label for="c-r">Corner radius</label><output data-for="r"></output></div><input class="lg-slider" id="c-r" type="range" data-key="r" min="0" max="110" step="any">
+      </div></div>
+    </section>
+    <section class="step" id="dome" data-step="dome">
+      <h2>2. The shape of the top</h2>
+      <p>The top is flat in the middle and curves down at the edges. The colours show which way each part of the surface is facing.</p>
+      <p>The edge curve setting changes how the edge rounds off. At 2 it's a plain quarter circle, which leaves a visible line where the curve meets the flat top. Higher values blend it in so it looks like one solid piece.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="line"><label for="c-profile">Edge curve</label><output data-for="profile"></output></div><input class="lg-slider" id="c-profile" type="range" data-key="profile" min="2" max="6" step="any">
+        <div class="line"><label for="c-round">Edge width</label><output data-for="round"></output></div><input class="lg-slider" id="c-round" type="range" data-key="round" min="8" max="80" step="any">
+      </div></div>
+    </section>
+    <section class="step" id="bend" data-step="bend">
+      <h2>3. Bending the light</h2>
+      <p>For every pixel, Atmosphēr follows a line of sight down into the glass. It bends when it goes in, bends again when it comes out the bottom, and lands somewhere on the background. Whatever's there is what you see.</p>
+      <p>In the flat middle it hardly bends. At the curved edge it bends a lot, so the edge shows bits of the background from outside the glass. That's why the lines curve around the rim.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="line"><label for="c-ior">How much glass bends light</label><output data-for="ior"></output></div><input class="lg-slider" id="c-ior" type="range" data-key="ior" min="1" max="2" step="any">
+        <p class="note">1.00 is no bending at all. Normal glass is about 1.5.</p>
+      </div></div>
+    </section>
+    <section class="step" id="bounce" data-step="bounce">
+      <h2>4. Light bouncing inside</h2>
+      <p>Sometimes a line of sight hits the inside of the glass at too steep an angle to get out. It reflects back in instead, and keeps going until it finds a way out.</p>
+      <p>With a thick edge, that makes a strip near the rim where the background shows up flipped.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="line"><label for="c-thick">Thickness</label><output data-for="thick"></output></div><input class="lg-slider" id="c-thick" type="range" data-key="thick" min="10" max="80" step="any">
+        <label class="line">Show where light bounced inside<input class="lg-switch" type="checkbox" data-key="showTir"></label>
+      </div></div>
+    </section>
+    <section class="step" id="color" data-step="color">
+      <h2>5. Colour fringes</h2>
+      <p>Glass bends blue light a bit more than red, so bright edges get a thin rainbow around them, like a prism.</p>
+      <p>Normally Atmosphēr handles this with three colours: red, green and blue. Turn on extra colour samples and it uses eight, which smooths out strong fringes.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="line"><label for="c-disp">Colour splitting</label><output data-for="disp"></output></div><input class="lg-slider" id="c-disp" type="range" data-key="disp" min="0" max="0.06" step="any">
+        <label class="line">Extra colour samples<input class="lg-switch" type="checkbox" data-key="spectral"></label>
+      </div></div>
+    </section>
+    <section class="step" id="finish" data-step="finish">
+      <h2>6. Reflections and colour</h2>
+      <p>Glass reflects more at a shallow angle, so the curved edge picks up a bit of shine from around it.</p>
+      <p>Tinted glass looks darker where it's thicker. The red one also glows a little, like lit plastic.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="lg-tabs" aria-label="Material" data-key="material"><button data-value="clear" aria-controls="p-material-clear">Clear</button><button data-value="smoke" aria-controls="p-material-smoke">Smoke</button><button data-value="ice" aria-controls="p-material-ice">Ice</button><button data-value="amber" aria-controls="p-material-amber">Amber</button><button data-value="red" aria-controls="p-material-red">Red</button></div><div id="p-material-clear" class="tab-panel"></div><div id="p-material-smoke" class="tab-panel"></div><div id="p-material-ice" class="tab-panel"></div><div id="p-material-amber" class="tab-panel"></div><div id="p-material-red" class="tab-panel"></div>
+        <div class="line"><label for="c-refl">Reflection</label><output data-for="refl"></output></div><input class="lg-slider" id="c-refl" type="range" data-key="refl" min="0" max="2" step="any">
+      </div></div>
+    </section>
+    <section class="step" id="all" data-step="all">
+      <h2>7. All together</h2>
+      <p>That's everything. Text and icons on real controls sit on top as normal HTML, so they stay sharp. The glass only redraws when something changes.</p>
+      <div class="panel lg-scene"><div data-backdrop aria-hidden="true"><img alt=""></div><div class="fields">
+        <div class="lg-tabs" aria-label="Backdrop" data-key="backdrop"><button data-value="grid" aria-controls="p-backdrop-grid">Grid</button><button data-value="photo" aria-controls="p-backdrop-photo">Photo</button><button data-value="type" aria-controls="p-backdrop-type">Text</button></div><div id="p-backdrop-grid" class="tab-panel"></div><div id="p-backdrop-photo" class="tab-panel"></div><div id="p-backdrop-type" class="tab-panel"></div>
+      </div></div>
+    </section>
+    <p>Want to try every setting? Open the lab, or see the ready-made components.</p>
+    <div class="links"><a class="download" href="index.html">Open the lab</a><a class="download" href="library.html">Components</a></div>
+  </main>
+</div>
+
+<script src="assets/photo.js"></script>
+<script src="../src/liquid-glass.js"></script>
+<script src="../src/liquid-glass-dom.js"></script>
+<script src="../src/liquid-glass-ui.js"></script>
+<script>
+'use strict';
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('gl');
+const outline = document.getElementById('outline');
+const legend = document.getElementById('legend');
+const side = document.getElementById('side');
+const sideSvg = document.getElementById('sideSvg');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let glass;
+try { glass = Atmospher.create(canvas); }
+catch (e) { stage.innerHTML = '<p style="padding:40px;color:#ccd">This page needs WebGL 2 to show the live glass.</p>'; }
+
+// ---------- state ----------
+// What the user can change. Each step shows a subset; the rest keep their last value.
+const D = Atmospher.defaults;
+const state = { w: 300, r: 70, profile: D.profile, round: D.round, ior: D.ior, thick: D.thick,
+  showTir: false, disp: D.disp, spectral: false, material: 'clear', refl: D.refl, backdrop: 'photo' };
+// What each step forces on top of that state (the rest of the physics is off until its step).
+const steps = {
+  shape:  s => ({ settings: { ior: 1, refl: 0, disp: 0 }, material: 'clear', outline: true }),
+  dome:   s => ({ settings: { ior: 1, refl: 0, disp: 0 }, material: 'clear', debug: 1, side: 'profile',
+    legend: 'Colour shows which way the surface faces. Flat parts are purple.' }),
+  bend:   s => ({ settings: { refl: 0, disp: 0 }, material: 'clear', side: 'rays' }),
+  bounce: s => ({ settings: { refl: 0, disp: 0, bounces: 8 }, material: 'tall', debug: s.showTir ? 2 : 0, side: 'rays', tall: true,
+    legend: s.showTir ? 'White shows where light bounced inside before getting out.' : '' }),
+  color:  s => ({ settings: { refl: 0, spectrum: s.spectral ? 8 : 0 }, material: 'clear' }),
+  finish: s => ({ settings: { spectrum: s.spectral ? 8 : 0 } }),
+  all:    s => ({ settings: { spectrum: s.spectral ? 8 : 0 }, many: true }),
+};
+let active = 'shape';
+
+// ---------- the piece(s) ----------
+let pos = null;                       // centre of the main piece, in stage px
+let extras = null;                    // positions for the "together" scene
+let zoom = 1;                         // large stages get a larger piece, with the same proportions
+function layout() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  zoom = Math.min(Math.max(Math.min(W / 600, H / 440), .6), 1.15);
+  pos ??= [W * 0.5, H * 0.36];
+  extras ??= [[W * 0.5 - 220 * zoom, H * 0.36], [W * 0.5 + 220 * zoom, H * 0.36]];
+}
+
+// ---------- backdrop ----------
+const bg = document.createElement('canvas');
+const photo = new Image();
+photo.src = window.PHOTO;
+let bgDirty = true;
+function paintBackdrop(W, H, dpr) {
+  bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
+  const g = bg.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (state.backdrop === 'photo' && photo.complete && photo.naturalWidth) {
+    const s = Math.max(W / photo.naturalWidth, H / photo.naturalHeight);
+    g.drawImage(photo, (W - photo.naturalWidth * s) / 2, (H - photo.naturalHeight * s) * 0.42, photo.naturalWidth * s, photo.naturalHeight * s);
+    g.fillStyle = '#163c6033'; g.fillRect(0, 0, W, H);
+    word(g, W, H, '#ffffffee');
+    return;
+  }
+  const sky = g.createLinearGradient(0, 0, W, H);
+  sky.addColorStop(0, '#1f456f'); sky.addColorStop(1, '#c9926a');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  if (state.backdrop === 'type') { word(g, W, H, '#f3f6fb'); return; }
+  // Grid: straight lines show bending best.
+  const step = 44 * zoom;
+  g.lineWidth = 2; g.strokeStyle = '#ffffff5c';
+  for (let x = (W / 2) % step; x < W; x += step) line(g, x, 0, x, H);
+  for (let y = (H * 0.36) % step; y < H; y += step) line(g, 0, y, W, y);
+  // Two coloured lines through the middle make the bending easy to follow.
+  g.fillStyle = '#ffd166'; g.fillRect(W / 2 - 260 * zoom, H * 0.36 - 4, 520 * zoom, 8);
+  g.fillStyle = '#7fe3ff'; g.fillRect(W / 2 - 4, H * 0.36 - 200 * zoom, 8, 400 * zoom);
+}
+function line(g, a, b, c, d) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); }
+function word(g, W, H, colour) {
+  g.fillStyle = colour; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `700 ${Math.min(W * 0.17, H * 0.36)}px system-ui,-apple-system,sans-serif`;
+  g.fillText('Atmosphēr', W * 0.5, H * 0.36);
+}
+
+// ---------- render ----------
+let frame = 0;
+function requestDraw() { if (!frame) frame = requestAnimationFrame(draw); }
+let shown = null;                   // the numbers currently on screen, eased toward the target
+function draw() {
+  frame = 0;
+  if (!glass) return;
+  layout();
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (!W || !H) return;
+  const dpr = Atmospher.pixelRatio(W, H);
+  const step = steps[active](state);
+  // Target values for this step: state, then the step's overrides.
+  const target = { ior: state.ior, thick: state.thick, round: state.round, profile: state.profile,
+    disp: state.disp, refl: state.refl, w: state.w, r: state.r, ...step.settings };
+  // Ease the numbers so steps blend into each other instead of jumping.
+  shown ??= { ...target };
+  let moving = false;
+  for (const k in target) {
+    const t = target[k], c = shown[k] ?? t;
+    const n = reduced.matches ? t : c + (t - c) * 0.18;
+    shown[k] = Math.abs(n - t) < 1e-4 ? t : n;
+    if (shown[k] !== t) moving = true;
+  }
+  const settings = { ior: shown.ior, thick: shown.thick, round: shown.round, profile: shown.profile,
+    disp: shown.disp, refl: shown.refl, ...(step.settings.spectrum ? { spectrum: step.settings.spectrum } : {}),
+    ...(step.settings.bounces ? { bounces: step.settings.bounces } : {}), sharp: 1, rim: 0.4 };
+  settings.thick *= zoom; settings.round *= zoom;
+  const materialName = step.material || state.material;
+  const scaled = m => ({ ...m, gap: m.gap * zoom });
+  const mat = scaled(materialName === 'tall' ? { ...Atmospher.materials.clear, thickness: 2, rounding: 0.8, gap: 3 } : Atmospher.materials[materialName]);
+  const w = shown.w * zoom, h = Math.min(w, (step.tall ? 170 : 150) * zoom), r = Math.min(shown.r * zoom, h / 2);
+  const shapes = [{ x: pos[0], y: pos[1], w, h, r, material: mat }];
+  if (step.many) {
+    shapes.push({ x: extras[0][0], y: extras[0][1], w: 110 * zoom, h: 110 * zoom, r: 55 * zoom, material: scaled(Atmospher.materials.clear) });
+    shapes.push({ x: extras[1][0], y: extras[1][1], w: 110 * zoom, h: 110 * zoom, r: 55 * zoom, material: scaled(Atmospher.materials.red) });
+  }
+  if (bgDirty || bg.width !== Math.round(W * dpr) || bg.height !== Math.round(H * dpr)) { paintBackdrop(W, H, dpr); bgDirty = true; }
+  try {
+    glass.render({ background: bgDirty ? bg : undefined, shapes, settings, dpr, debug: step.debug || 0 });
+    bgDirty = false;
+  } catch (e) { console.warn(e); }
+  // Overlays.
+  outline.style.opacity = step.outline ? 1 : 0;
+  Object.assign(outline.style, { left: pos[0] - w / 2 + 'px', top: pos[1] - h / 2 + 'px', width: w + 'px', height: h + 'px', borderRadius: r + 'px' });
+  legend.textContent = step.legend || '';
+  side.hidden = !step.side;
+  if (step.side) drawSide(step.side, settings, w, h, mat);
+  if (moving) requestDraw();
+}
+
+// ---------- side view ----------
+// The same cross-section the shader uses, through the piece's middle, drawn to scale.
+function drawSide(kind, P, w, h, mat) {
+  const VW = 400, VH = 150, base = 112;           // page line at y = base
+  const half = w / 2, T = P.thick * mat.thickness, gap = Atmospher.defaults.gap * mat.gap;
+  const b = Math.max(1, Math.min(P.round * mat.rounding, Math.min(w, h) / 2));
+  const k = P.profile;
+  // Show the right half (the middle is just flat), zoomed so the rim is readable.
+  const sc = Math.min(92 / (T + gap), (VW - 30) / (Math.min(half, b * 2.2) + 14));
+  const span = Math.min(half + 14, (VW - 30) / sc);
+  const x0v = half - span + 14;
+  const X = x => 14 + (x - x0v) * sc, Y = z => base - z * sc;
+  // Height above the glass bottom at x, and slope dh/dx.
+  const height = x => { const d = Math.abs(x) - half; const u = 1 - Math.min(Math.max(-d / b, 0), 1); return T * Math.pow(Math.max(1 - Math.pow(u, k), 0), 1 / k); };
+  const slope = x => (height(x + 0.01) - height(x - 0.01)) / 0.02;
+  let path = `M${X(x0v - 20)},${Y(gap)}L${X(x0v - 20)},${Y(gap + height(x0v - 20))}`;
+  for (let i = 0; i <= 160; i++) { const x = x0v - 20 + (half - x0v + 20) * i / 160; path += `L${X(x)},${Y(gap + height(x))}`; }
+  path += `L${X(half)},${Y(gap)}Z`;
+  let svg = `<line x1="0" y1="${base}" x2="${VW}" y2="${base}" stroke="#ffffff55" stroke-width="1"/>
+    <text x="6" y="${base + 14}" fill="#9fb0c6" font-size="10">page</text>
+    <path d="${path}" fill="#8fd0ff22" stroke="#cfe9ff" stroke-width="1.4"/>`;
+  if (kind === 'profile') {
+    // Mark where the rim ends and the flat top begins.
+    for (const sx of [1]) {
+      const x = sx * (half - b);
+      svg += `<line x1="${X(x)}" y1="${Y(gap)}" x2="${X(x)}" y2="${Y(gap + T) - 6}" stroke="#ffb347" stroke-dasharray="3 3"/>`;
+    }
+    svg += `<text x="${X(half - b / 2)}" y="${Y(gap + T) - 10}" fill="#ffb347" font-size="10" text-anchor="middle">edge</text>
+      <text x="${X(Math.max(x0v, half - b) - 30)}" y="${Y(gap + T) - 10}" fill="#9fb0c6" font-size="10" text-anchor="middle">flat top</text>`;
+    document.getElementById('sideTitle').textContent = 'Side view';
+    document.getElementById('sideNote').textContent = '';
+  } else {
+    // Trace a fan of eye rays across the right half: Snell in, cross, Snell out (or bounce).
+    const n = P.ior;
+    let rays = '';
+    const count = 17;
+    for (let i = 0; i < count; i++) {
+      const x0 = x0v + (half - x0v) * (0.04 + 0.95 * i / (count - 1));
+      const top = gap + height(x0);
+      // Incoming straight down: direction (0,-1). Surface normal from slope.
+      const s = slope(x0), nl = Math.hypot(s, 1), N = [-s / nl, 1 / nl];
+      let d = refract2([0, -1], N, 1 / n);
+      let p = [x0, top];
+      let pts = [[x0, gap + T + 18 / sc], p];
+      let bounced = false;
+      for (let hop = 0; hop < 6 && d; hop++) {
+        if (d[1] < 0) {
+          // Down to the flat bottom at z = gap.
+          const t = (p[1] - gap) / -d[1];
+          p = [p[0] + d[0] * t, gap]; pts.push(p);
+          const out = refract2(d, [0, 1], n);
+          if (out) { const t2 = gap / -out[1]; pts.push([p[0] + out[0] * Math.min(t2, 400), 0]); break; }
+          d = [d[0], -d[1]]; bounced = true;
+        } else {
+          // Up to the curved top: march.
+          let t = 0, q = p;
+          for (let m = 0; m < 400; m++) { t += 0.5; q = [p[0] + d[0] * t, p[1] + d[1] * t]; if (Math.abs(q[0]) > half || q[1] > gap + height(q[0])) break; }
+          p = q; pts.push(p);
+          const s2 = slope(p[0]), l2 = Math.hypot(s2, 1), N2 = [-s2 / l2, 1 / l2];
+          const out = refract2(d, [-N2[0], -N2[1]], n);
+          if (out) { pts.push([p[0] + out[0] * 30, p[1] + out[1] * 30]); break; }
+          const dn = d[0] * N2[0] + d[1] * N2[1];
+          d = [d[0] - 2 * dn * N2[0], d[1] - 2 * dn * N2[1]]; bounced = true;
+        }
+      }
+      const colour = bounced ? '#ff6b8b' : (Math.abs(x0) > half - b ? '#ffb347' : '#ffffffaa');
+      rays += `<polyline points="${pts.map(([x, z]) => X(x).toFixed(1) + ',' + Y(z).toFixed(1)).join(' ')}" fill="none" stroke="${colour}" stroke-width="1.1"/>`;
+    }
+    svg += rays;
+    svg += `<text x="${VW - 6}" y="12" fill="#9fb0c6" font-size="10" text-anchor="end">you ↓</text>`;
+    document.getElementById('sideTitle').textContent = 'Side view: lines of sight';
+    document.getElementById('sideNote').innerHTML = '<span style="color:#ffb347">edge</span> · <span style="color:#ff6b8b">bounced</span>';
+  }
+  sideSvg.innerHTML = svg;
+}
+// 2D Snell's law, GLSL-style: I incoming, N facing against I, eta = n1/n2. Null on total internal reflection.
+function refract2(I, N, eta) {
+  const c = -(I[0] * N[0] + I[1] * N[1]);
+  const k = 1 - eta * eta * (1 - c * c);
+  if (k < 0) return null;
+  const f = eta * c - Math.sqrt(k);
+  return [eta * I[0] + f * N[0], eta * I[1] + f * N[1]];
+}
+
+// ---------- controls ----------
+const px = v => Math.round(v) + ' px';
+const fmt = { w: px, r: px, round: px, thick: px, profile: v => (+v).toFixed(1), ior: v => (+v).toFixed(2), disp: v => (+v).toFixed(3), refl: v => (+v).toFixed(2) + '×' };
+for (const input of document.querySelectorAll('input[data-key]')) {
+  const key = input.dataset.key;
+  if (input.type === 'checkbox') input.checked = state[key];
+  else input.value = state[key];
+  const out = document.querySelector(`output[data-for="${key}"]`);
+  const show = () => { if (out) out.textContent = fmt[key] ? fmt[key](input.value) : input.value; };
+  show();
+  const update = () => {
+    state[key] = input.type === 'checkbox' ? input.checked : +input.value;
+    show(); requestDraw();
+  };
+  input.addEventListener('input', update);
+  input.addEventListener('change', update);
+}
+for (const list of document.querySelectorAll('.lg-tabs[data-key]')) {
+  const key = list.dataset.key;
+  for (const b of list.querySelectorAll('button')) if (b.dataset.value === state[key]) b.setAttribute('aria-selected', 'true');
+  list.addEventListener('lg-change', e => {
+    state[key] = e.detail.tab.dataset.value;
+    if (key === 'backdrop') bgDirty = true;
+    requestDraw();
+  });
+}
+
+// Each panel gets its own renderer only while it's near the screen, so only a few WebGL canvases exist at once.
+const mounted = new Map();
+const near = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (e.isIntersecting && !mounted.has(e.target)) {
+      try { mounted.set(e.target, AtmospherUI.mount(e.target, { settings: { sharp: 1, rim: .4, disp: .035, spectrum: 10 }, bendLabels: true })); }
+      catch (err) { console.warn(err); }
+    } else if (!e.isIntersecting && mounted.has(e.target)) {
+      mounted.get(e.target).destroy(); mounted.delete(e.target);
+    }
+  }
+}, { rootMargin: '40% 0px' });
+for (const panel of document.querySelectorAll('.panel')) {
+  const img = panel.querySelector('img');
+  img.onload = () => near.observe(panel);
+  img.src = window.PHOTO;
+}
+
+// ---------- scrolling picks the step ----------
+// The current step is the last one whose top has come up to just under the picture.
+const sections = [...document.querySelectorAll('.step')];
+const links = [...document.querySelectorAll('nav a[href^="#"]')];
+function pick() {
+  const line = stage.getBoundingClientRect().bottom + 120;
+  const current = sections.filter(s => s.getBoundingClientRect().top < line).pop() ?? sections[0];
+  for (const a of links) a.hash === '#' + current.id ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current');
+  if (active !== current.dataset.step) { active = current.dataset.step; requestDraw(); }
+}
+addEventListener('scroll', pick, { passive: true });
+addEventListener('resize', pick);
+pick();
+
+// ---------- dragging ----------
+let grab = null;
+canvas.addEventListener('pointerdown', e => {
+  const r = stage.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top];
+  const targets = [pos, ...(steps[active](state).many ? extras : [])];
+  const hit = targets.reduce((a, t) => { const d = Math.hypot(t[0] - p[0], t[1] - p[1]); return d < a.d ? { t, d } : a; }, { t: null, d: 260 });
+  if (!hit.t) return;
+  grab = { t: hit.t, dx: hit.t[0] - p[0], dy: hit.t[1] - p[1] };
+  canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', e => {
+  if (!grab) return;
+  const r = stage.getBoundingClientRect();
+  grab.t[0] = Math.min(Math.max(e.clientX - r.left + grab.dx, 0), r.width);
+  grab.t[1] = Math.min(Math.max(e.clientY - r.top + grab.dy, 0), r.height);
+  requestDraw();
+});
+const drop = () => { grab = null; canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', drop);
+canvas.addEventListener('pointercancel', drop);
+
+// ---------- size ----------
+new ResizeObserver(() => { pos = extras = null; bgDirty = true; requestDraw(); }).observe(stage);
+photo.onload = () => { if (state.backdrop === 'photo') { bgDirty = true; requestDraw(); } };
+requestDraw();
+</script>
+</html>

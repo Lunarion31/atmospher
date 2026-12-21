@@ -1,4 +1,4 @@
-# Vitrum design reference
+# Atmospher design reference
 
 Approved December 14, 2026. Use [Atmosphere](../examples/dom.html) on Daylight as the visual benchmark. The references below include the approved anti-aliasing pass.
 

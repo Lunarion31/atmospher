@@ -1,4 +1,4 @@
-// Native controls for Vitrum. Enhance a scene once, then use normal DOM events.
+// Native controls for Atmospher. Enhance a scene once, then use normal DOM events.
 (function (dom) {
 'use strict';
 // Give transitions more time without changing spring damping or gesture thresholds.
@@ -52,18 +52,80 @@ function lensField(slider) {
 }
 // Keep glyphs out of the displacement map. Magnify each label as a unit
 // above the moving WebGL surface, so only the backdrop is refracted.
-function createTabLens(list) {
+// The check starts as a dot and grows along its path. Each frame is drawn once
+// into a strip that every checkbox shares; CSS then steps through it.
+let checkSheet;
+const CHECK_FRAMES = 32;
+function glassCheck() {
+  if (checkSheet !== undefined) return checkSheet;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size*CHECK_FRAMES; canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (!g) return checkSheet = '';
+  const [a,b,c] = [[8,16.5],[13.5,22],[24,11]];
+  const first = Math.hypot(b[0]-a[0],b[1]-a[1]), second = Math.hypot(c[0]-b[0],c[1]-b[1]);
+  g.strokeStyle = 'white';
+  g.lineCap = g.lineJoin = 'round';
+  for (let frame = 1; frame < CHECK_FRAMES; frame++) {
+    const t = frame/(CHECK_FRAMES-1);
+    const born = Math.min(t/.18,1), run = clamp((t-.18)/.82,0,1);
+    const grown = (first+second)*run*run*(3-2*run);
+    const along = (from,to,f) => [from[0]+(to[0]-from[0])*f, from[1]+(to[1]-from[1])*f];
+    g.setTransform(size/32,0,0,size/32,frame*size,0);
+    g.lineWidth = 3.6*born;
+    g.beginPath();
+    g.moveTo(...a);
+    if (grown <= first) g.lineTo(...along(a,b,Math.max(grown,.01)/first));
+    else { g.lineTo(...b); g.lineTo(...along(b,c,(grown-first)/second)); }
+    g.stroke();
+  }
+  return checkSheet = `url("${canvas.toDataURL()}")`;
+}
+
+function createTabLens(list, scene, words) {
   const tabs = [...list.querySelectorAll(':scope > button')];
   const properties = ['--lg-x-lens','--lg-w-lens','--lg-h-lens','--lg-solid'];
+  function unbend() {
+    words?.delete(list);
+    for (const tab of tabs) tab.style.removeProperty('clip-path');
+  }
+  // Cut the lens out of the HTML labels and hand those words to the backdrop,
+  // where the glass bends them. Outside the lens they stay ordinary text.
+  function bendLabels(x,w,h,zooms) {
+    const bounds = scene.getBoundingClientRect(), rect = list.getBoundingClientRect();
+    const r = h/2;
+    // The track's own colour goes underneath, so the lens doesn't punch a hole in it.
+    const track = { color: getComputedStyle(list).backgroundColor, w: rect.width, h: rect.height, r: rect.height/2,
+      x: rect.left-bounds.left-scene.clientLeft, y: rect.top-bounds.top-scene.clientTop };
+    words.set(list, [track, ...tabs.map((tab,i) => {
+      const tw = tab.offsetWidth, th = tab.offsetHeight;
+      const left = x-w/2-tab.offsetLeft, right = left+w;
+      const top = list.clientHeight/2-tab.offsetTop-r, bottom = top+h;
+      tab.style.clipPath = `path(evenodd, "M-60 -60H${tw+60}V${th+60}H-60Z M${left+r} ${top}H${right-r}` +
+        `A${r} ${r} 0 0 1 ${right-r} ${bottom}H${left+r}A${r} ${r} 0 0 1 ${left+r} ${top}Z")`;
+      const css = getComputedStyle(tab);
+      return { text: tab.textContent.trim(), scale: zooms[i], color: css.color,
+        font: `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`,
+        x: rect.left-bounds.left-scene.clientLeft+list.clientLeft+tab.offsetLeft+tw/2,
+        y: rect.top-bounds.top-scene.clientTop+list.clientTop+tab.offsetTop+th/2 };
+    })]);
+  }
   function hide() {
     if (!list.classList.contains('lg-open')) return;
-    list.classList.remove('lg-open');
+    unbend();
+    list.classList.remove('lg-open','lg-sliding');
     for (const name of properties) list.style.removeProperty(name);
     for (const tab of tabs) tab.style.removeProperty('--lg-zoom');
   }
   return {
-    draw(x,w,h,amount) {
+    draw(x,w,h,amount,plain) {
       if (amount < .005) return hide();
+      list.classList.toggle('lg-sliding',!!plain);
+      // On a click the pill turns see-through as it travels, over steady labels:
+      // glass without the zoom, the bending text or the colour changes.
+      const travel = plain ? amount : 0;
+      if (plain) { unbend(); amount = 0; }
       const zooms = tabs.map(tab => {
         const distance = Math.abs(x - tab.offsetLeft - tab.offsetWidth/2);
         const t = clamp(1-distance/(w*.73),0,1);
@@ -73,8 +135,9 @@ function createTabLens(list) {
       list.style.setProperty('--lg-x-lens', x+'px');
       list.style.setProperty('--lg-w-lens', w+'px');
       list.style.setProperty('--lg-h-lens', h+'px');
-      list.style.setProperty('--lg-solid', 1-amount);
+      list.style.setProperty('--lg-solid', 1-(plain ? .72*travel : amount));
       tabs.forEach((tab,i) => tab.style.setProperty('--lg-zoom',zooms[i]));
+      if (words && !plain) bendLabels(x,w,h,zooms);
     },
     destroy: hide
   };
@@ -131,6 +194,159 @@ function createLens(el) {
   };
 }
 
+// How far the view shifts, in CSS px, at a distance inside the edge of a flat-topped slab:
+// Snell's law into the curved top, out through the flat base, then across the gap to the page.
+function edgeShift(distance, {edge, thickness, gap, ior, profile}) {
+  const u = 1 - Math.min(Math.max(distance/edge, 0), 1);
+  if (u <= 0) return 0;
+  const w = Math.max(1 - u**profile, 1e-4);
+  const tilt = Math.atan(Math.min(1.6, thickness/edge * u**(profile-1) * w**(1/profile-1)));
+  const inside = tilt - Math.asin(Math.sin(tilt)/ior);
+  const out = Math.asin(Math.min(ior*Math.sin(inside), .95));
+  return thickness * w**(1/profile) * Math.tan(inside) + gap*Math.tan(out);
+}
+
+// Glass over the live page. The full renderer can only bend a backdrop it is handed;
+// here the browser bends whatever is really behind the element, including scrolling
+// content, video and other canvases. Only Chromium runs SVG filters on a backdrop,
+// so elsewhere the element is left as it is and live() reports false.
+function live(element, options = {}) {
+  // The same finishes and proportions as the full renderer: flat slabs, or a full
+  // lens for round icon buttons.
+  const core = globalThis.Atmospher;
+  const finish = core?.materials[options.finish ?? 'clear'];
+  if (core && !finish) throw new Error('Unknown glass finish: ' + options.finish);
+  const material = finish ?? {tint: [1,1,1,0], rounding: 1, thickness: 1, gap: 1, glow: 0};
+  const [deep, thick, high] = options.lens ? [1,1,1] : [.3,.4,.6];
+  const P = {edge: 48*material.rounding*deep, thickness: 34*material.thickness*thick, gap: 14*material.gap*high,
+    ior: 1.5, profile: 3.2, dispersion: .006, ...options};
+  // Tinted glass filters the light coming through it.
+  const tint = [0,1,2].map(c => 1 - material.tint[3]*(1-material.tint[c]));
+  if (!globalThis.navigator?.userAgentData?.brands.some(b => b.brand === 'Chromium')) {
+    return {live: false, update() {}, destroy() {}};
+  }
+  const id = 'lg-live-' + ++nextId;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('width','0');
+  svg.setAttribute('height','0');
+  svg.setAttribute('aria-hidden','true');
+  svg.style.position = 'absolute';
+  // Each colour bends by a slightly different amount, which gives the edge its fringe.
+  // The browser reads one pixel per bend, so each colour is bent twice, half a
+  // pixel apart, and averaged. More passes look little better and drop frames.
+  const samples = [[-.25,-.25],[.25,.25]];
+  // Every step stays fully opaque: fading each sample to a quarter and adding them
+  // up would leave only a quarter of the colour levels, which shows as speckle.
+  let passes = '';
+  const join = (a, b, k, result) => `<feComposite in="${a}" in2="${b}" operator="arithmetic" k2="${k}" k3="${k}" result="${result}"/>`;
+  for (let sample = 0; sample < samples.length; sample++) {
+    for (let c = 0; c < 3; c++) {
+      const keep = [0,1,2].map(row => [0,1,2].map(col => row === c && col === c ? tint[c] : 0).join(' ')+' 0 0').join('  ');
+      passes += `<feDisplacementMap in="SourceGraphic" in2="map${sample}" data-channel="${c}" xChannelSelector="R" yChannelSelector="G" result="s${sample}c${c}b"/>
+        <feColorMatrix in="s${sample}c${c}b" values="${keep}  0 0 0 1 0" result="s${sample}c${c}"/>`;
+    }
+    passes += join(`s${sample}c0`, `s${sample}c1`, 1, `s${sample}rg`) + join(`s${sample}rg`, `s${sample}c2`, 1, `s${sample}`);
+  }
+  passes += join('s0','s1',.5,'all');
+  svg.innerHTML = `<filter id="${id}" x="0" y="0" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    ${samples.map((_,i) => `<feImage x="0" y="0" preserveAspectRatio="none" result="map${i}"/>`).join('')}${passes}
+  </filter>`;
+  document.body.append(svg);
+  const filter = svg.querySelector('filter'), images = [...svg.querySelectorAll('feImage')];
+  const bends = [...svg.querySelectorAll('feDisplacementMap')];
+  const previous = {filter: element.style.backdropFilter, image: element.style.backgroundImage, size: element.style.backgroundSize};
+  // The light on the edge comes from the real renderer: it draws this same piece
+  // over black, where the only thing left to see is what the glass reflects.
+  const stage = document.createElement('canvas');
+  stage.style.cssText = 'position:fixed;left:-9999px;top:0;pointer-events:none';
+  let renderer;
+  function light(width, height, radius, shape, ratio) {
+    if (!core) return '';
+    stage.style.width = width+'px';
+    stage.style.height = height+'px';
+    document.body.append(stage);
+    renderer ??= core.create(stage);
+    const black = document.createElement('canvas');
+    black.width = Math.round(width*ratio);
+    black.height = Math.round(height*ratio);
+    const paint = black.getContext('2d');
+    paint.fillRect(0,0,black.width,black.height);
+    const piece = {...material,
+      thickness: shape.thickness/core.defaults.thick, rounding: shape.edge/core.defaults.round, gap: shape.gap/core.defaults.gap};
+    renderer.render({background: black, dpr: ratio, settings: {ior: shape.ior, profile: shape.profile, sharp: 1, rim: .4},
+      shapes: [{x: width/2, y: height/2, w: width, h: height, r: radius, material: piece}]});
+    paint.drawImage(stage,0,0,black.width,black.height);
+    stage.remove();
+    const frame = paint.getImageData(0,0,black.width,black.height), d = frame.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const alpha = Math.max(d[i],d[i+1],d[i+2]);
+      for (let c = 0; c < 3; c++) d[i+c] = alpha ? d[i+c]*255/alpha : 0;
+      d[i+3] = alpha;
+    }
+    paint.putImageData(frame,0,0);
+    return black.toDataURL();
+  }
+  function update() {
+    const width = element.offsetWidth, height = element.offsetHeight;
+    if (!width || !height) return;
+    const corner = getComputedStyle(element).borderTopLeftRadius;
+    const half = Math.min(width, height)/2;
+    const radius = Math.min(corner.endsWith('%') ? parseFloat(corner)/100*width : parseFloat(corner) || 0, half);
+    const shape = {...P, edge: Math.max(1, Math.min(P.edge, half))};
+    let peak = 1;
+    for (let d = 0; d <= shape.edge; d += .25) peak = Math.max(peak, edgeShift(d, shape));
+    const scale = 2*peak*(1+P.dispersion*3);
+    const canvas = document.createElement('canvas');
+    // A map as sharp as the screen keeps the bent edge from turning into steps.
+    const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
+    const columns = canvas.width = Math.round(width*ratio), rows = canvas.height = Math.round(height*ratio);
+    const ctx = canvas.getContext('2d'), pixels = ctx.createImageData(columns, rows);
+    for (const node of [filter, ...images]) {
+      node.setAttribute('width', width);
+      node.setAttribute('height', height);
+    }
+    samples.forEach(([sx,sy], sample) => {
+      for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+        // Signed distance to the rounded rectangle, and the direction out of it.
+        const px = (x+.5+sx)/ratio-width/2, py = (y+.5+sy)/ratio-height/2;
+        const qx = Math.abs(px)-width/2+radius, qy = Math.abs(py)-height/2+radius;
+        const ox = Math.max(qx,0), oy = Math.max(qy,0), outer = Math.hypot(ox,oy);
+        const distance = radius - outer - Math.min(Math.max(qx,qy),0);
+        const nx = outer ? ox/outer : +(qx > qy), ny = outer ? oy/outer : +(qy >= qx);
+        const shift = distance < 0 ? 0 : edgeShift(distance, shape);
+        // A convex edge pulls the view in from nearer the middle.
+        const i = (y*columns+x)*4;
+        pixels.data[i] = Math.round(255*(.5 - Math.sign(px)*nx*shift/scale));
+        pixels.data[i+1] = Math.round(255*(.5 - Math.sign(py)*ny*shift/scale));
+        pixels.data[i+2] = 128;
+        pixels.data[i+3] = 255;
+      }
+      ctx.putImageData(pixels,0,0);
+      images[sample].setAttribute('href', canvas.toDataURL());
+    });
+    bends.forEach(node => node.setAttribute('scale', scale*(1+(node.dataset.channel-1)*P.dispersion*3)));
+    element.style.backdropFilter = `url(#${id})`;
+    const shine = light(width, height, radius, shape, ratio);
+    if (shine) {
+      element.style.backgroundImage = `url(${shine})`;
+      element.style.backgroundSize = '100% 100%';
+    }
+  }
+  const size = new ResizeObserver(update);
+  size.observe(element, {box: 'border-box'});
+  update();
+  return {
+    live: true,
+    update,
+    destroy() {
+      size.disconnect();
+      svg.remove();
+      renderer?.destroy?.();
+      Object.assign(element.style, {backdropFilter: previous.filter, backgroundImage: previous.image, backgroundSize: previous.size});
+    }
+  };
+}
+
 function mount(scene, options) {
   const events = new AbortController();
   const listen = (target, type, fn) => target.addEventListener(type, fn, { signal: events.signal });
@@ -182,15 +398,47 @@ function mount(scene, options) {
     });
     output.dataset.lgLast = value;
   }
+  // While held, a slider is drawn under the pointer rather than on its current
+  // step, so coarse steps don't make it hop. Its value still only takes real steps.
+  const held = new Map();
+  function follow(input, clientX) {
+    const rect = input.getBoundingClientRect();
+    if (rect.width <= 50) return;
+    const fraction = clamp((clientX-rect.left-25)/(rect.width-50), 0, 1);
+    held.set(input, getComputedStyle(input).direction === 'rtl' ? 1-fraction : fraction);
+    update(input);
+  }
   function update(input) {
     const min = input.min === '' ? 0 : Number(input.min);
     const max = input.max === '' ? 100 : Number(input.max);
-    const percent = max > min ? 100 * (input.valueAsNumber - min) / (max - min) : 0;
+    const actual = max > min ? (input.valueAsNumber - min) / (max - min) : 0;
+    const percent = 100 * (held.get(input) ?? actual);
+    const travel = (input.clientWidth-50) * (getComputedStyle(input).direction === 'rtl' ? -1 : 1);
+    input.style.setProperty('--lg-glide', (percent/100 - actual)*travel + 'px');
     input.style.setProperty('--lg-progress', percent + '%');
     input.style.setProperty('--lg-inset', (25 - percent*.5) + 'px');
     input.classList.toggle('lg-empty', percent === 0);
+    shape(input, percent/100);
     roll(input);
   }
+  // The bar over the glass is one rounded shape split into two colours, so
+  // there is no joint between separate pieces to show up as a line.
+  function shape(input, fraction) {
+    const width = input.clientWidth;
+    if (width < 50) return;
+    const css = getComputedStyle(input), rtl = css.direction === 'rtl';
+    const fill = css.getPropertyValue('--lg-fill').trim() || 'rgba(33,134,255,.66)';
+    const at = Math.round(25 + (width-50)*(rtl ? 1-fraction : fraction));
+    // Both ends of the fill are round, the moving one too, over a full-length rail.
+    const clear = 'rgba(255,255,255,.24)';
+    const start = rtl ? at-6 : 19, end = rtl ? width-19 : at+6;
+    const capsule = (x,w,color) => `<rect x="${x}" width="${w}" height="12" rx="6" fill="${color}"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="12">` +
+      capsule(19,width-38,clear) + (fraction === 0 ? '' : capsule(start,end-start,fill)) + '</svg>';
+    input.style.setProperty('--lg-shape', `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0/100% 100% no-repeat`);
+  }
+  const widths = new ResizeObserver(entries => { for (const entry of entries) update(entry.target); });
+  for (const slider of sliders) widths.observe(slider);
   for (const slider of sliders) {
     listen(slider, 'input', () => update(slider));
     listen(slider, 'lg-sync', () => update(slider));
@@ -266,9 +514,16 @@ function mount(scene, options) {
     }
   }
   const lifts = new Map();
+  // Opt-in: tab labels bend through the moving lens.
+  const words = options?.bendLabels ? new Map() : null;
+  // Untinted glass, so the words stay bright as they pass through.
+  if (words) for (const list of lists) indicators.get(list).dataset.glass = 'clear';
+  // A slider's track is a rod of glass under its coloured fill.
+  for (const el of sliders) el.dataset.glass ??= 'clear';
   const foreground = new Set([...sliders,...counters.values()].filter(el => !el.hasAttribute('data-glass')));
   const surfaces = new Map(indicators);
-  const renderer = dom.mount(scene, {...options, lifts, foreground, surfaces});
+  const renderer = dom.mount(scene, {...options, lifts, foreground, surfaces,
+    ink: words && (() => [...words.values()].flat())});
   // Run before the host's input handler changes the backdrop. Browsers may
   // flush mutation observers between listeners on the same input event.
   scene.addEventListener('input', event => {
@@ -276,7 +531,7 @@ function mount(scene, options) {
   }, {capture:true, signal:events.signal});
   // Animate the measured surface along with its DOM content.
   const animations = new Map();
-  function pop(el, from = .86) {
+  function pop(el, from = .86,duration=300) {
     if (motion.matches || !el.animate) return;
     const current = getComputedStyle(el).scale;
     animations.get(el)?.cancel();
@@ -286,10 +541,16 @@ function mount(scene, options) {
       frames.unshift({scale:current==='none'?'1':current});
     }
     const animation = el.animate(frames,
-      {duration:300*durationScale,easing:'cubic-bezier(.22,.61,.36,1)'});
+      {duration:duration*durationScale,easing:'cubic-bezier(.22,.61,.36,1)'});
     animations.set(el,animation);
     renderer.track(animation);
     animation.finished.then(()=>{ if (animations.get(el)===animation) animations.delete(el); },()=>{});
+  }
+  const boxes = scene.querySelectorAll('.lg-checkbox');
+  const beadSheet = boxes.length && glassCheck();
+  for (const input of boxes) if (beadSheet) {
+    input.style.setProperty('--lg-check-sheet',beadSheet);
+    input.classList.add('lg-bead');
   }
   for (const input of scene.querySelectorAll('.lg-checkbox')) {
     listen(input,'change',()=>pop(input,.925));
@@ -497,7 +758,7 @@ function mount(scene, options) {
         time.textContent=now.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
       }
       toast.hidden=false;
-      pop(toast,.95);
+      pop(toast,.95,600);
       arm();
     }
     listen(toast,'mouseenter',()=>clearTimeout(timer));
@@ -545,29 +806,31 @@ function mount(scene, options) {
   listen(window,'blur',stop);
   listen(motion,'change',stop);
 
-  for (const button of scene.querySelectorAll('.lg-button')) {
+  for (const button of scene.querySelectorAll('.lg-button,.lg-checkbox')) {
     const lift = spring(0), x = spring(0), y = spring(0);
-    let press, hover = false;
+    let press, hover = false, pressedAt = 0, settling;
     function tick(dt) {
       poseChanged = true;
       if (button.parentElement.classList.contains('lg-expanded')) { reset(); return false; }
       const settle = dt / durationScale;
       const follow = press ? dt : settle;
-      const moving = [advance(lift,settle,30,.57),advance(x,follow,25,.55),advance(y,follow,25,.55)].some(Boolean);
-      const height = Math.max(0,lift.value);
+      const moving = [advance(lift,settle,28,.9),advance(x,follow,25,.55),advance(y,follow,25,.55)].some(Boolean);
+      // Below zero is the hover rise, above zero the press.
+      const height = lift.value;
       if (!moving && height === 0) { reset(); return false; }
       if (!button.offsetWidth || !button.offsetHeight) { reset(); return false; }
-      const sx = 1 + (10*height+Math.abs(x.value)*.62)/button.offsetWidth;
-      const sy = 1 + (8*height+Math.abs(y.value)*.62)/button.offsetHeight;
+      // Pressing sinks the button in a touch; pulling still stretches it.
+      const sx = 1 - .035*height + Math.abs(x.value)*.62/button.offsetWidth;
+      const sy = 1 - .035*height + Math.abs(y.value)*.62/button.offsetHeight;
       button.style.setProperty('--lg-move',x.value+'px '+y.value+'px');
       button.style.setProperty('--lg-size',sx+' '+sy);
       button.style.setProperty('--lg-lift',height);
-      lifts.set(button,height);
       return moving;
     }
     function reset() {
       press = null;
       hover = false;
+      clearTimeout(settling);
       for (const s of [lift,x,y]) s.value = s.target = s.velocity = 0;
       lifts.delete(button);
       for (const key of ['--lg-move','--lg-size','--lg-lift']) button.style.removeProperty(key);
@@ -575,7 +838,7 @@ function mount(scene, options) {
     cleanups.push(reset);
     function target() {
       if (motion.matches) return;
-      lift.target = press ? 1 : hover ? .47 : 0;
+      lift.target = press ? 1 : hover ? -.9 : 0;
       wake(tick);
     }
     listen(button,'pointerenter', e => {
@@ -585,6 +848,8 @@ function mount(scene, options) {
     listen(button,'pointerdown', e => {
       if (!e.isPrimary || e.button || button.disabled || motion.matches) return;
       press = e;
+      pressedAt = performance.now();
+      clearTimeout(settling);
       target();
     });
     listen(window,'pointermove', e => {
@@ -598,20 +863,24 @@ function mount(scene, options) {
     function release(e) {
       if (!press || e.pointerId !== press.pointerId) return;
       press = null;
-      if (lift.value < .65) lift.velocity += 35;
       x.target = y.target = 0;
-      target();
+      // A quick tap still finishes its swell before settling, as one motion.
+      clearTimeout(settling);
+      settling = setTimeout(target, Math.max(0, 90*durationScale-(performance.now()-pressedAt)));
     }
     listen(window,'pointerup',release);
     listen(window,'pointercancel',release);
     listen(button,'click',e => {
-      if (e.detail === 0 && !motion.matches) { lift.velocity = 48; target(); }
+      if (e.detail !== 0 || motion.matches) return;
+      lift.target = 1; wake(tick);
+      clearTimeout(settling);
+      settling = setTimeout(target, 90*durationScale);
     });
   }
 
   for (const el of [...lists,...sliders,...switches]) {
     const tabs = lists.includes(el), toggle = switches.includes(el);
-    const lens = tabs ? createTabLens(el) : createLens(el);
+    const lens = tabs ? createTabLens(el, scene, words) : createLens(el);
     lenses.push(lens);
     const selected = () => el.querySelector('[aria-selected=true]');
     const center = tab => tab.offsetLeft+tab.offsetWidth/2;
@@ -653,7 +922,12 @@ function mount(scene, options) {
       const w = (base+(tabs ? 13 : toggle ? 17 : 40)*open.value)*(1+stretch);
       const h = (height+(tabs ? 14 : toggle ? 12 : 20)*open.value)/Math.pow(1+stretch,.8);
       if (tabs) poseChanged = true;
-      lens.draw(position.value,w,h,amount);
+      // The lens never leaves its control: it stays inside the tab track and the
+      // switch, and on a slider it keeps the handle's height.
+      const fitH = Math.min(h, tabs ? el.clientHeight-4 : toggle ? el.clientHeight-2 : 26);
+      const fitW = Math.min(w, el.clientWidth-4, tabs ? Infinity : toggle ? 38 : 68);
+      if (tabs && !dragged) lens.draw(position.value,tabWidth.value+8*amount,el.clientHeight-8+4*amount,amount,true);
+      else lens.draw(clamp(position.value, fitW/2+1, el.clientWidth-fitW/2-1),fitW,fitH,amount);
       return sliding || resizing || changing || deforming || waiting;
     }
     function reveal(ms) {
@@ -663,6 +937,7 @@ function mount(scene, options) {
     }
     function reset() {
       press = null;
+      if (held.delete(el)) update(el);
       strain.value = strain.target = strain.velocity = 0;
       open.value = open.target = open.velocity = position.velocity = closeAt = 0;
       if (tabs) {
@@ -678,7 +953,7 @@ function mount(scene, options) {
       // Keep the previous position visible until the first spring frame.
       if (!motion.matches && !el.classList.contains('lg-open')) {
         open.value = .006;
-        lens.draw(position.value,tabWidth.value,el.clientHeight-8,open.value);
+        lens.draw(position.value,tabWidth.value,el.clientHeight-8,open.value,true);
       }
       reveal(450);
     });
@@ -695,7 +970,10 @@ function mount(scene, options) {
       if (tabs) {
         const tab = e.target.closest('button');
         if (tab) position.target = center(tab);
-      } else position.target = destination();
+      } else {
+        if (!toggle) follow(el, e.clientX);
+        position.target = destination();
+      }
       reveal(160);
     });
     listen(window,'pointermove',e => {
@@ -705,6 +983,7 @@ function mount(scene, options) {
       speed = (e.clientX-lastX)/Math.max(1,e.timeStamp-lastTime);
       lastX = e.clientX;
       lastTime = e.timeStamp;
+      if (!tabs && !toggle) follow(el, e.clientX);
       if (dragged && (tabs || toggle)) {
         const edge = toggle ? 17 : 20;
         position.target = clamp(e.clientX-el.getBoundingClientRect().left,edge,el.clientWidth-edge);
@@ -714,6 +993,7 @@ function mount(scene, options) {
     function release(e) {
       if (!press || e.pointerId !== press.pointerId) return;
       press = null;
+      if (held.delete(el)) update(el);
       if (dragged && e.type === 'pointerup' && (tabs || toggle)) {
         // A drag commits once. Suppress the compatibility click from the same pointer.
         const block = event => {
@@ -755,6 +1035,7 @@ function mount(scene, options) {
       dismissers.forEach(close=>close());
       stop();
       lenses.forEach(lens => lens.destroy());
+      widths.disconnect();
       counters.forEach(output => {
         delete output.dataset.lgLast;
         output.textContent = output.value;
@@ -769,7 +1050,7 @@ function mount(scene, options) {
     }
   };
 }
-const api = Object.freeze({ mount });
+const api = Object.freeze({ mount, live });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
-else globalThis.VitrumUI = globalThis.LiquidGlassUI = api;
+else globalThis.AtmospherUI = globalThis.LiquidGlassUI = api;
 })(typeof module !== 'undefined' && module.exports ? require('./liquid-glass-dom.js') : globalThis.LiquidGlassDOM);

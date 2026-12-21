@@ -21,30 +21,31 @@ const paths = {
 const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
 const pages = {
-  checkbox:['Checkbox','Toggle the cloud layer with a click or the space bar.','Usage'],
-  badge:['Badge','Small status labels that pick up the colors behind them.','Usage'],
-  card:['Card','A frosted surface for weather, events, or your own content. The rim bends the backdrop while text stays sharp.','Usage'],
-  toast:['Toast','Show a glass notification with a thumbnail and local time. Hover or focus it to pause dismissal.','Usage'],
-  dropdown:['Dropdown','Select a sky with the keyboard or pointer. The current choice stays checked.','Usage'],
-  menu:['Menu','Open the action list and change the scene. Escape returns to the trigger.','Usage'],
-  overview:['Vitrum','Interactive glass controls for HTML and React, rendered with WebGL 2.','Quick start'],
-  installation:['Installation','Use the browser files directly or install the local package in your React project.','Setup'],
-  optics:['Optics','Compare the signature finish with a three-channel model of light passing through glass.','Optical settings'],
-  materials:['Materials','Compare the same lens over identical lettering. Smoke is the default.','Choose a finish'],
-  button:['Button','Press and pull the button to stretch the glass. Release to let it spring back.','Usage'],
-  'icon-button':['Icon button','A compact circular action with a native button underneath.','Usage'],
-  tabs:['Tabs','Drag the lens between labels or use the arrow keys to change views.','Usage'],
-  slider:['Slider','Hold the thumb to open a refractive lens. Drag to adjust brightness.','Usage'],
-  switch:['Switch','Tap, drag or flick the switch to change the cloud cover.','Usage']
+  which:['Which glass?','There are two kinds. Pick by what needs to be behind it.',''],
+  checkbox:['Checkbox','A glass checkbox. Click it or press space.','Usage'],
+  badge:['Badge','A small glass label for short status text.','Usage'],
+  card:['Card','A glass panel for any content. The edge bends the background and the text stays sharp.','Usage'],
+  toast:['Toast','A glass notification that disappears after a few seconds. Hovering over it keeps it open.','Usage'],
+  dropdown:['Dropdown','Pick one option from a list, with the mouse or the keyboard.','Usage'],
+  menu:['Menu','A list of actions. Press Escape to close it.','Usage'],
+  overview:['Atmosphēr','Glass buttons, sliders and other controls for HTML and React.','Quick start'],
+  installation:['Installation','Use the plain browser files, or install the package in a React project.','Setup'],
+  optics:['Optics','The default look next to a more physically accurate mode.','Settings'],
+  materials:['Materials','The same glass in each finish. Smoke is the default.','Pick a finish'],
+  button:['Button','Press to sink the glass in, or pull to stretch it. Let go and it eases back.','Usage'],
+  'icon-button':['Icon button','A round button for a single icon.','Usage'],
+  tabs:['Tabs','Drag between labels or use the arrow keys to switch.','Usage'],
+  slider:['Slider','Hold the handle and it turns into a lens. Drag to change the value.','Usage'],
+  switch:['Switch','Click, drag or flick it.','Usage']
 };
 const materialNotes = {
-  smoke:'Smoke darkens the backdrop and keeps the highlights along the rim.',
-  clear:'Clear uses a thinner, untinted lens that lets more of the sky through.',
-  ice:'Ice gives the Smoke profile a cool blue tint.',
-  amber:'Amber adds a warm gold tint to the same curved profile as Smoke.',
-  red:'Red combines a saturated tint with an internal glow.'
+  smoke:'Smoke is dark, see-through glass.',
+  clear:'Clear is thinner and has no tint, so more of the background shows through.',
+  ice:'Ice is Smoke with a cool blue tint.',
+  amber:'Amber is Smoke with a warm gold tint.',
+  red:'Red is a strong red tint that glows slightly.'
 };
-let frost=true;
+let frost=false;
 let page, ui, language='HTML', material, sky=0;
 let settings={};
 function opticsCode() {
@@ -63,7 +64,7 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
   const popupProps = `material="${material}" label="${group==='menu'?'Sky actions':'Sky'}"
         ${group==='menu'?'onAction':'onValueChange'}={value => console.log(value)}
         items={${JSON.stringify(actions.map((label,i)=>({label,value:String(i)})),null,2)}} />`;
-  const frostAttr = frost ? '' : ' data-frost="false"';
+  const frostAttr = frost ? ' data-frost="true"' : '';
   const widgets = `<div class="lg-widgets">
   <div class="lg-card lg-weather"${frostAttr} data-glass="${material}">
     <strong>Tromsø <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 7 15 1 9 15 7 9Z"/></svg></strong>
@@ -84,7 +85,7 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
     toast:`<div class="lg-notice">
   <button type="button" class="lg-button" data-toast="notice" data-glass="${material}">Show notification</button>
   <div class="lg-toast lg-notification" id="notice" data-glass="${material}" hidden>
-    <span class="lg-avatar"><img src="assets/clouds.jpg" alt=""><img src="assets/vitrum.svg" alt=""></span>
+    <span class="lg-avatar"><img src="assets/avatar.jpg" alt=""><img src="assets/atmospher.svg" alt=""></span>
     <span class="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>
     <time data-toast-time></time>
     <button type="button" data-dismiss aria-label="Dismiss">×</button>
@@ -102,7 +103,7 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
     badge:['GlassBadge','material="'+material+'">Live</GlassBadge>'],
     dropdown:['GlassDropdown',popupProps],menu:['GlassMenu',popupProps],
     card:['GlassCard',''],
-    toast:['GlassToast','id="notice" material="'+material+'" className="lg-notification">\n          <span className="lg-avatar"><img src="assets/clouds.jpg" alt="" /><img src="assets/vitrum.svg" alt="" /></span>\n          <span className="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>\n          <time data-toast-time="" />\n        </GlassToast>'],
+    toast:['GlassToast','id="notice" material="'+material+'" className="lg-notification">\n          <span className="lg-avatar"><img src="assets/avatar.jpg" alt="" /><img src="assets/atmospher.svg" alt="" /></span>\n          <span className="lg-message"><strong>Atmosphere</strong><span>Sky saved to favorites</span></span>\n          <time data-toast-time="" />\n        </GlassToast>'],
     button:['GlassButton','material="'+material+'">Next sky</GlassButton>'],
     'icon-button':['GlassIconButton','material="'+material+'" aria-label="Favorite">'+icon('heart')+'</GlassIconButton>'],
     slider:['GlassSlider','aria-label="Brightness" defaultValue={65} showValue suffix="%" />'],
@@ -123,16 +124,16 @@ ${actions.map((label,i)=>'    <button type="button" value="'+i+'">'+label+'</but
 <script src="liquid-glass-dom.js"></script>
 <script src="liquid-glass-ui.js"></script>
 <script>
-  const ui = VitrumUI.mount(document.querySelector('.lg-scene')${page==='optics'?', { settings: '+opticsCode()+' }':''});
+  const ui = AtmospherUI.mount(document.querySelector('.lg-scene')${page==='optics'?', { settings: '+opticsCode()+' }':''});
 </script>`;
   const jsx = page==='card' ? widgets.replaceAll('class=', 'className=')
     .replaceAll('<div className="lg-card ', '<GlassCard className="')
-    .replaceAll('data-frost="false"', 'frost={false}').replaceAll('data-glass=', 'material=').replaceAll('\n  </div>', '\n  </GlassCard>') : page==='toast' ? `<div className="lg-notice" style={{ display: "flex", justifyContent: "center" }}>
+    .replaceAll('data-frost="true"', 'frost').replaceAll('data-glass=', 'material=').replaceAll('\n  </div>', '\n  </GlassCard>') : page==='toast' ? `<div className="lg-notice" style={{ display: "flex", justifyContent: "center" }}>
         <GlassButton data-toast="notice" material="${material}">Show notification</GlassButton>
         <GlassToast ${props}
       </div>` : `<${name} ${props}`;
-  const reactCode = `import { GlassScene, ${page==='toast'?'GlassButton, ':''}${name} } from 'vitrum/react';
-import 'vitrum/styles.css';
+  const reactCode = `import { GlassScene, ${page==='toast'?'GlassButton, ':''}${name} } from 'atmospher/react';
+import 'atmospher/styles.css';
 
 export default function Example() {
   return (
@@ -147,12 +148,12 @@ export default function Example() {
 function updateCode(){
   $('code').textContent = snippet().code;
   $('#detail').textContent = language==='HTML'
-    ? 'Extract the download and save this example beside the four browser files.'
-    : 'Install the downloaded package in a React 18 or newer project.';
-  $('#note').textContent = page==='materials'?materialNotes[material]:'Each scene supports up to eight visible WebGL surfaces. Reduced motion uses the CSS controls.';
+    ? 'Unzip the download and put this file next to the four browser files.'
+    : 'Install the downloaded package in a project using React 18 or newer.';
+  $('#note').textContent = page==='materials'?materialNotes[material]:'Each scene can show up to eight glass controls at once. If reduced motion is on, plain CSS controls are used instead.';
   if (page==='optics') {
-    $('#detail').textContent='Lower Abbe numbers separate the color channels more. Thickness and absorption control how much light gets through the lens.';
-    $('#note').textContent='The model uses Snell refraction, dielectric Fresnel reflection and Beer–Lambert attenuation. It estimates three refractive indices from the Abbe number. Distances are in CSS pixels.';
+    $('#detail').textContent='A lower Abbe number spreads colours apart more at the edges. Thickness and absorption control how much light gets through.';
+    $('#note').textContent='This mode follows how light really bends, reflects and dims in glass. Sizes are in CSS pixels.';
   }
   $('#copy span:last-child').textContent='Copy';
 }
@@ -163,47 +164,37 @@ function showSky(n){
   const heart = $('#heart');
   if(heart)heart.setAttribute('aria-pressed',String(favorites.has(sky)));
 }
-let stopSky;
-function aurora(canvas,scene){
+let stopSky, backdrop='blobs';
+const backdrops={photo:'Sky photo',blobs:'Colour blobs',stripes:'Stripes'};
+// The card page's backgrounds. Blobs and stripes drift slowly so the edges have something moving to bend.
+function paintBackdrop(canvas,scene){
   const ctx=canvas.getContext('2d',{alpha:false});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const photo=new Image();
   let frame,visible=true,last=-Infinity,phase=0;
-  const stars=Array.from({length:220},()=>[Math.random(),Math.random(),Math.random()]);
   function paint(now){
     if(!visible)return;
     if(!reduced.matches)frame=requestAnimationFrame(paint);
     if(now-last<32)return;
-    phase+=Math.min(now-last,80)*.00036;
+    phase+=Math.min(now-last||0,80)*.001;
     last=now;
     const w=canvas.width,h=canvas.height;
-    const base=ctx.createLinearGradient(0,0,0,h);
-    base.addColorStop(0,'#050921');base.addColorStop(.65,'#182d61');base.addColorStop(1,'#080e29');
-    ctx.fillStyle=base;ctx.fillRect(0,0,w,h);
-    ctx.globalCompositeOperation='lighter';
-    for(let layer=0;layer<2;layer++){
-      const t=phase*(layer?-.8:1)+layer*3;
-      for(let x=0;x<w;x+=2){
-        const u=x/w;
-        const wave=5*u+t+.65*Math.sin(8*u-t);
-        const y=h*(.49+.18*Math.sin(wave)+.075*Math.cos(12*u+t)+layer*.10);
-        const height=h*(.54+.14*Math.sin(9*u-t));
-        const light=ctx.createLinearGradient(0,y-height,0,y+h*.16);
-        light.addColorStop(0,'transparent');
-        light.addColorStop(.45,layer?'#4a1da044':'#004ee255');
-        light.addColorStop(.68,layer?'#ba3eee99':'#00dfcdaa');
-        light.addColorStop(.76,layer?'#ff70ccbb':'#62ffcfe0');
-        light.addColorStop(.81,layer?'#8618c044':'#1ad7db55');
-        light.addColorStop(1,'transparent');
-        ctx.globalAlpha=(.5+.39*Math.cos(4*u-layer*3-1+.6*Math.sin(t)))*(.91+.07*Math.sin(x*.24+t)+.02*Math.sin(x*2));
-        ctx.fillStyle=light;ctx.fillRect(x,0,2,h);
-      }
+    ctx.fillStyle=backdrop==='stripes'?'#1b1f3b':'#101330';ctx.fillRect(0,0,w,h);
+    if(backdrop==='photo'){
+      const k=Math.max(w/photo.width,h/photo.height);
+      if(photo.width)ctx.drawImage(photo,(w-photo.width*k)/2,(h-photo.height*k)/2,photo.width*k,photo.height*k);
+    }else if(backdrop==='blobs'){
+      [['#ff5f6d',.16,.35,.2],['#ffb347',.36,.8,.17],['#2bd9c6',.52,.2,.18],['#4f7cff',.7,.7,.22],['#c455ff',.88,.3,.18]].forEach(([color,x,y,r],n)=>{
+        ctx.fillStyle=color;ctx.beginPath();
+        ctx.arc((x+.04*Math.sin(phase*.5+n*2))*w,(y+.09*Math.cos(phase*.4+n))*h,r*w*.62,0,Math.PI*2);ctx.fill();
+      });
+    }else{
+      const colors=['#ff6b6b','#ffd166','#06d6a0','#4ea8de','#9b5de5'],step=Math.max(w,h)/14;
+      ctx.save();ctx.translate(w/2,h/2);ctx.rotate(.5);
+      const shift=phase*12%(step*5);
+      for(let n=-20;n<20;n++){ctx.fillStyle=colors[(n%5+5)%5];ctx.fillRect(n*step+shift,-w-h,step/2,2*(w+h))}
+      ctx.restore();
     }
-    ctx.fillStyle='white';
-    for(const [x,y,r] of stars){
-      ctx.globalAlpha=.22+.45*r+.15*Math.sin(phase*3+x*200);
-      ctx.beginPath();ctx.arc(x*w,y*h,.3+r*.85,0,Math.PI*2);ctx.fill();
-    }
-    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
     scene.redraw();
   }
   function restart(){
@@ -211,23 +202,25 @@ function aurora(canvas,scene){
     last=-Infinity;
     paint(performance.now());
   }
+  photo.onload=restart;
+  photo.src=window.PHOTO;
   const resize=new ResizeObserver(()=>{
     canvas.width=canvas.clientWidth;canvas.height=canvas.clientHeight;restart();
   });
   const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;restart()});
   resize.observe(canvas);observer.observe(canvas);
   reduced.addEventListener('change',restart);
-  return ()=>{cancelAnimationFrame(frame);resize.disconnect();observer.disconnect();reduced.removeEventListener('change',restart)};
+  return {restart,stop:()=>{cancelAnimationFrame(frame);resize.disconnect();observer.disconnect();reduced.removeEventListener('change',restart)}};
 }
 function render(){
-  stopSky?.(); stopSky=undefined;
+  stopSky?.stop(); stopSky=undefined;
   ui?.destroy();
   ui=undefined;
   const id=location.hash.slice(1);
   page=Object.hasOwn(pages,id)?id:'overview';
   material=page==='icon-button'?'red':'smoke';
   const [title,summary,heading]=pages[page];
-  document.title=page==='overview'?'Vitrum · Component library':title+' · Vitrum';
+  document.title=page==='overview'?'Atmosphēr · Component library':title+' · Atmosphēr';
   $('h1').textContent=title;
   $('#summary').textContent=summary;
   $('h2').textContent=heading;
@@ -238,17 +231,34 @@ function render(){
   settings={};
   const full=['overview','materials','optics'].includes(page);
   const preview=$('#preview');
+  // The comparison is a page of text, with no preview or code sample of its own.
+  $('#examples').hidden=page==='which';
+  if(page==='which'){
+    const rows=[
+      ['What it bends','A background you give it','Your real page, including scrolling'],
+      ['Browsers','Any with WebGL 2, including Safari and Firefox','Chrome, Edge, Helium and other Chromium only'],
+      ['Edge quality','Smooth','Slightly pixelated, fainter colour fringe'],
+      ['Bounces and sunlight','Yes','No'],
+      ['Reflections','Of your background','Studio light only, not your page'],
+      ['Use it for','Controls over art, photos and gradients you control','Menus, palettes and overlays floating over a page'],
+      ['How','<code>AtmospherUI.mount(scene)</code>','<code>AtmospherUI.live(element)</code>']];
+    preview.innerHTML='<div class="compare"><table><thead><tr><th></th><th scope="col">Full glass</th><th scope="col">Live glass</th></tr></thead><tbody>'+
+      rows.map(([name,full,live])=>'<tr><th scope="row">'+name+'</th><td>'+full+'</td><td>'+live+'</td></tr>').join('')+
+      '</tbody></table></div><p><a href="live.html">Try the live glass demo</a></p>';
+    window.scrollTo(0,0);
+    return;
+  }
   if(page==='installation'){
-    preview.innerHTML='<div class="codebox"><pre>npm install ./vitrum-0.4.0.tgz</pre></div><p><a href="../dist/vitrum-0.4.0.tgz" download>Download the package</a> and put it in the root of your project before running this command. The HTML version needs no package manager.</p>';
+    preview.innerHTML='<div class="codebox"><pre>npm install ./atmospher-0.4.0.tgz</pre></div><p><a href="../dist/atmospher-0.4.0.tgz" download>Download the package</a> and put it in the root of your project before running this command. The HTML version needs no package manager.</p>';
   }else{
     const demo=full?`<button class="lg-button lg-icon" aria-label="Previous sky" id="previous">${icon('prev')}</button>
       <button class="lg-button" id="next">Next sky</button>
       <button class="lg-button lg-icon" data-glass="red" id="heart" aria-label="Favorite">${icon('heart')}</button>`:snippet().html;
     preview.innerHTML=`<div class="lg-scene stage" data-demo="${page}">
       <div data-backdrop aria-hidden="true"><img alt=""><div class="wash"></div><div class="word"></div></div>
-      <div class="stage-top">Atmosphere<a href="dom.html" aria-label="Open Atmosphere">${icon('expand')}</a></div>
+      <div class="stage-top">${page==='card'?`<div class="lg-dropdown backdrop-pick"><button class="lg-button" type="button" data-glass="smoke">${backdrops[backdrop]}</button><div class="lg-options" data-glass="smoke" hidden>${Object.entries(backdrops).map(([key,label])=>`<button type="button" value="${key}" aria-checked="${key===backdrop}">${label}</button>`).join('')}</div></div>`:'<span></span>'}<a href="dom.html" aria-label="Open full demo">${icon('expand')}</a></div>
       <div class="controls">${demo}</div>
-      <div class="stage-bottom">${page==='card'?`<label class="frost-toggle">Frost<input type="checkbox" role="switch" ${frost?'checked':''}></label>`:`<span>${full?'01 / 03':'Live preview'}</span>`}
+      <div class="stage-bottom">${page==='card'?`<label class="frost-toggle">Frost<input type="checkbox" role="switch" ${frost?'checked':''}></label>`:`<span></span>`}
         ${page==='slider'?'':`<label class="pick"><span></span>${icon('down')}<select aria-label="Material">${Object.keys(materialNotes).map(k=>'<option value="'+k+'">'+k[0].toUpperCase()+k.slice(1)+'</option>').join('')}</select></label>`}
       </div>
     </div>`;
@@ -259,11 +269,12 @@ function render(){
       $('.stage [data-backdrop]').replaceWith(skyCanvas);
     } else $('.stage img').src=window.PHOTO;
     if(page==='icon-button') $('.controls button').id='heart';
+    // Cross-fade between skies, so the glass doesn't visibly catch up a frame late.
     function change(n){
-      showSky(n);
-      if(full) $('.stage-bottom span').textContent='0'+(sky+1)+' / 03';
+      if(document.startViewTransition&&!matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(()=>showSky(n));
+      else showSky(n);
     }
-    if(page!=='card') change(0);
+    if(page!=='card') showSky(0);
     if($('#heart')) $('#heart').onclick=()=>{if(!favorites.delete(sky))favorites.add(sky);$('#heart').setAttribute('aria-pressed',String(favorites.has(sky)))};
     if(full) {$('#previous').onclick=()=>change(sky-1);$('#next').onclick=()=>change(sky+1)}
     if(page==='button')$('.controls button').onclick=()=>change(sky+1);
@@ -315,8 +326,13 @@ function render(){
       configure();
       $('.optics').oninput=()=>{configure();ui.redraw();updateCode()};
     }
-    ui=VitrumUI.mount($('.stage'),{settings});
-    if(page==='card')stopSky=aurora($('.stage [data-backdrop]'),ui);
+    // The previews use the sharper edge, thin rim line and colour fringe.
+    Object.assign(settings,{sharp:1,rim:.4,disp:.035,spectrum:10});
+    ui=AtmospherUI.mount($('.stage'),{settings,bendLabels:true});
+    if(page==='card'){
+      stopSky=paintBackdrop($('.stage [data-backdrop]'),ui);
+      $('.backdrop-pick').addEventListener('lg-select',e=>{backdrop=e.detail.value;stopSky.restart()});
+    }
   }
   updateCode();
   window.scrollTo(0,0);
